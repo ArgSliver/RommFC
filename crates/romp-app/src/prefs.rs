@@ -29,6 +29,8 @@ pub struct Preferences {
     pub keep_unpacked_discs: bool,
     /// The sidebar's consoles: 0 by name, 1 oldest first and 2 newest first.
     pub console_order: u8,
+    /// Full-screen controller-friendly Console Mode (vs Desktop Mode).
+    pub console_mode: bool,
 }
 
 impl Default for Preferences {
@@ -49,6 +51,7 @@ impl Default for Preferences {
             whats_new: true,
             keep_unpacked_discs: false,
             console_order: 0,
+            console_mode: false,
         }
     }
 }
@@ -76,6 +79,11 @@ impl Preferences {
             prefs.console_order = 0;
         }
         prefs
+    }
+
+    /// Whether games should start in full screen: either explicitly enabled or in Console Mode.
+    pub fn launches_fullscreen(self) -> bool {
+        self.fullscreen || self.console_mode
     }
 
     pub fn color_scheme(self) -> slint::language::ColorScheme {
@@ -218,5 +226,19 @@ mod tests {
         let p = Preferences::from_json(Some(r#"{"language": 2}"#));
         assert_eq!(p.language, 2);
         assert_eq!(Preferences::default().language, 0);
+    }
+
+    #[test]
+    fn console_mode_defaults_off_and_forces_fullscreen_games() {
+        let def = Preferences::default();
+        assert!(!def.console_mode);
+        assert!(!def.launches_fullscreen());
+        let console = Preferences::from_json(Some(r#"{"console_mode": true}"#));
+        assert!(console.console_mode);
+        assert!(!console.fullscreen);
+        assert!(console.launches_fullscreen());
+        let desktop_fs = Preferences::from_json(Some(r#"{"fullscreen": true}"#));
+        assert!(!desktop_fs.console_mode);
+        assert!(desktop_fs.launches_fullscreen());
     }
 }

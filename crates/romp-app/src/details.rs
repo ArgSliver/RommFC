@@ -101,7 +101,7 @@ pub fn category(name: &str) -> String {
 
 const DVD_CASE: f32 = 0.71;
 
-const BOX_SHAPES: [(&[&str], f32); 12] = [
+const BOX_SHAPES: [(&[&str], f32); 13] = [
     (&["gb", "gbc", "sgb", "gba", "dc", "pico"], 1.0),
     (&["snes"], 1.38),
     (&["n64"], 1.37),
@@ -119,6 +119,7 @@ const BOX_SHAPES: [(&[&str], f32); 12] = [
     (&["virtualboy"], 1.12),
     (&["sfam"], 0.55),
     (&["psp"], 0.58),
+    (&["switch"], 0.62),
     (&["saturn"], 0.65),
     (&["wonderswan", "wonderswan-color"], 0.69),
     (

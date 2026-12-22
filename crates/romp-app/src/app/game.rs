@@ -79,6 +79,29 @@ fn download_dir_in(roms: &Path, local_path: &str, id: i64) -> Option<PathBuf> {
 }
 
 impl Controller {
+    /// Returns the active, usable user-configured emulator for `platform_slug`, if any.
+    pub(super) fn custom_emulator_for(
+        &self,
+        platform_slug: &str,
+    ) -> Option<crate::custom_emulators::CustomEmulator> {
+        self.custom_emulators()
+            .remove(platform_slug)
+            .filter(crate::custom_emulators::CustomEmulator::is_active)
+    }
+
+    /// Whether RomP can play games for `platform_slug`, either via a built-in emulator or a custom one.
+    pub(super) fn is_playable(&self, platform_slug: &str) -> bool {
+        playable(platform_slug) || self.custom_emulator_for(platform_slug).is_some()
+    }
+
+    /// Jumps straight to Settings → Consoles filtered to the current game's console.
+    pub(super) fn configure_game_emulator(&self) {
+        let Some(detail) = self.current_game() else {
+            return;
+        };
+        self.open_console_settings(&detail.platform_slug);
+    }
+
     pub(super) fn downloading_id(&self) -> Option<i64> {
         self.downloading.borrow().as_ref().map(|(id, _, _)| *id)
     }
@@ -121,7 +144,7 @@ impl Controller {
         };
         let worth_it = !self.offline.get()
             && downloaded_path(&detail).is_none()
-            && playable(&detail.platform_slug)
+            && self.is_playable(&detail.platform_slug)
             && crate::fetch::plays_in_place(&detail.platform_slug);
         if !worth_it {
             return;
@@ -467,7 +490,8 @@ impl Controller {
         }
         let downloaded = downloaded_path(&detail).is_some();
         let on_server = detail.server_file == ServerFile::Present;
-        let playable = playable(&detail.platform_slug);
+        let custom_emu = self.custom_emulator_for(&detail.platform_slug);
+        let playable = playable(&detail.platform_slug) || custom_emu.is_some();
         let busy = matches!(
             self.downloading.borrow().as_ref(),
             Some((id, _, origin)) if *id == detail.id && *origin != Origin::Library
@@ -491,6 +515,12 @@ impl Controller {
                 value: value.into(),
             })
             .collect();
+        if let Some(emu) = &custom_emu {
+            facts.push(crate::Fact {
+                label: tr!("Emulator").into(),
+                value: emu.display_name().into(),
+            });
+        }
         // Said beside the size: the game takes no space of RomP's own.
         if in_library {
             facts.push(crate::Fact {
@@ -506,8 +536,13 @@ impl Controller {
             ui.set_game_progress(self.download_fraction.get());
         }
         ui.set_game_playable(playable && (on_server || downloaded));
+        ui.set_game_needs_emulator(!playable);
         ui.set_game_installs_systems(
-            crate::console_settings::chosen_core(&self.console_choices(), &detail.platform_slug)
+            custom_emu.is_none()
+                && crate::console_settings::chosen_core(
+                    &self.console_choices(),
+                    &detail.platform_slug,
+                )
                 .is_some_and(|core| crate::cores::installs_systems(core.id)),
         );
         self.refresh_collection_controls(detail.id);
@@ -517,7 +552,13 @@ impl Controller {
         self.refresh_patches(detail.id);
         ui.set_game_can_download(!self.offline.get() && self.downloading_id().is_none());
         if !playable {
-            ui.set_game_status(tr!("RomP can't play {} games yet.", detail.platform).into());
+            ui.set_game_status(
+                tr!(
+                    "No emulator is configured for {} yet. Choose one in Settings → Consoles.",
+                    detail.platform
+                )
+                .into(),
+            );
         } else if !on_server && !downloaded {
             ui.set_game_status(match detail.server_file {
                 ServerFile::Physical => {
@@ -834,6 +875,9 @@ impl Controller {
         let Some(rom) = downloaded_path(&detail) else {
             return;
         };
+        if let Some(emu) = self.custom_emulator_for(&detail.platform_slug) {
+            return self.play_with_custom_emulator(detail, &rom, &emu);
+        }
         if detail.platform_slug == xemu::PLATFORM {
             return self.play_with_xemu(detail, rom);
         }
@@ -1059,6 +1103,7 @@ impl Controller {
             }
         };
         let prefs = self.prefs.get();
+        let fullscreen = prefs.launches_fullscreen();
         let pads = self.gamepads.borrow().connected().len();
         let config = xemu::LaunchConfig {
             bootrom,
@@ -1067,7 +1112,7 @@ impl Controller {
             hdd,
             dvd: rom.clone(),
             screenshots: save_dir.join("screenshots"),
-            fullscreen: prefs.fullscreen,
+            fullscreen,
             sharp: self.look_choice(xemu::PLATFORM).look == crate::looks::Look::Sharp,
             volume: prefs.volume,
             ui_scale: prefs.scale_factor(),
@@ -1090,7 +1135,7 @@ impl Controller {
                 with_controller(|c| c.external_closed(id, "xemu", code, log));
             });
         };
-        match xemu::launch(&exe, &config_path, &rom, prefs.fullscreen, on_exit) {
+        match xemu::launch(&exe, &config_path, &rom, fullscreen, on_exit) {
             Ok(running) => {
                 *self.running.borrow_mut() = Some(play::RunningGame::External(running));
                 self.game_status(detail.id, String::new());
@@ -1102,6 +1147,33 @@ impl Controller {
                 detail.id,
                 tr!("Could not start {name}: {e}", name = "xemu", e),
             ),
+        }
+    }
+
+    fn play_with_custom_emulator(
+        &self,
+        detail: GameDetail,
+        rom: &Path,
+        emu: &crate::custom_emulators::CustomEmulator,
+    ) {
+        let fullscreen = self.prefs.get().launches_fullscreen();
+        let id = detail.id;
+        let name = emu.display_name();
+        let exit_name = name.clone();
+        let on_exit = move |code: Option<i32>, log: Vec<String>| {
+            let _ = slint::invoke_from_event_loop(move || {
+                with_controller(|c| c.external_closed(id, &exit_name, code, log));
+            });
+        };
+        match crate::custom_emulators::launch(emu, rom, fullscreen, on_exit) {
+            Ok(running) => {
+                *self.running.borrow_mut() = Some(play::RunningGame::External(running));
+                self.game_status(detail.id, String::new());
+                self.record_play(detail.id);
+                *self.playing.borrow_mut() = Some(detail);
+                self.show_update();
+            }
+            Err(e) => self.game_status(detail.id, e),
         }
     }
 
@@ -1125,7 +1197,7 @@ impl Controller {
         let config = pico8::LaunchConfig {
             home: &home,
             cart,
-            fullscreen: prefs.fullscreen,
+            fullscreen: prefs.launches_fullscreen(),
             volume: prefs.volume,
         };
         let id = detail.id;
@@ -1226,6 +1298,7 @@ impl Controller {
         };
         let home = rpcs3::Home(paths::data_dir().join("rpcs3"));
         let prefs = self.prefs.get();
+        let fullscreen = prefs.launches_fullscreen();
         let names: Vec<String> = self
             .gamepads
             .borrow()
@@ -1244,7 +1317,7 @@ impl Controller {
             keyboard.map(|player| (player, bindings.as_slice())),
         );
         let config = rpcs3::config_yml(&rpcs3::LaunchConfig {
-            fullscreen: prefs.fullscreen,
+            fullscreen,
             volume: prefs.volume,
         });
         let config_path = home.0.join("romp.yml");
@@ -1263,7 +1336,7 @@ impl Controller {
                 with_controller(|c| c.external_closed(id, "RPCS3", code, log));
             });
         };
-        match rpcs3::launch(&exe, &home, &config_path, &boot, prefs.fullscreen, on_exit) {
+        match rpcs3::launch(&exe, &home, &config_path, &boot, fullscreen, on_exit) {
             Ok(running) => {
                 *self.running.borrow_mut() = Some(play::RunningGame::External(running));
                 self.game_status(detail.id, String::new());
@@ -1912,6 +1985,11 @@ impl Controller {
             self.after_play(detail, core, identity, hardcore);
             if let Some(notice) = unseen_notice {
                 self.game_status(id, notice);
+            }
+        }
+        if self.prefs.get().console_mode {
+            if let Some(ui) = self.ui() {
+                ui.window().set_fullscreen(true);
             }
         }
         self.retry_after_close();

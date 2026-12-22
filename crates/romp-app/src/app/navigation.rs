@@ -2,7 +2,7 @@ use super::{with_controller, Controller, SCREEN_GAME, SCREEN_LIBRARY, SCREEN_SET
 use crate::gamepads::Button;
 use crate::gettext_noop;
 use crate::i18n::translate;
-use crate::input::{A, B, DOWN, L, LEFT, R, RIGHT, START, UP, X, Y};
+use crate::input::{A, B, DOWN, L, LEFT, R, RIGHT, SELECT, START, UP, X, Y};
 use crate::mapping::BUTTONS;
 use crate::navigation::{move_in_grid, Dir};
 use crate::pad_labels::{badge, Badge, Family};
@@ -10,8 +10,10 @@ use slint::ComponentHandle;
 use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
 use std::time::{Duration, Instant};
 
-const SETTINGS_SECTIONS: i32 = 4;
+const SETTINGS_SECTIONS: i32 = 6;
+const GENERAL_SETTINGS_ROWS: i32 = 12;
 const DPAD: u16 = 1 << UP | 1 << DOWN | 1 << LEFT | 1 << RIGHT;
+const GAME_SCROLL_STEP: f32 = 140.0;
 
 impl Controller {
     pub(super) fn start_navigation(&self) {
@@ -36,6 +38,12 @@ impl Controller {
                 (!inputs.is_empty()).then(|| gamepads.family_in_use(&mappings).unwrap_or_default());
             (inputs, family)
         };
+        if let Some(ui) = self.ui() {
+            let connected = !inputs.is_empty();
+            if ui.get_pad_connected() != connected {
+                ui.set_pad_connected(connected);
+            }
+        }
         self.update_pad_hints(family);
         let buttons = inputs.iter().fold(0u16, |b, p| b | p.menu.buttons);
         let pressed = self
@@ -51,10 +59,16 @@ impl Controller {
 
     fn update_pad_hints(&self, family: Option<Family>) {
         let Some(ui) = self.ui() else { return };
-        let hints = match family {
-            Some(family) if !ui.get_dialog_open() && !ui.get_remap_open() => {
-                hints(ui.get_screen(), family, shoulder_menu(&ui))
-            }
+        let console_mode = self.prefs.get().console_mode;
+        let effective_family = family.or_else(|| console_mode.then_some(Family::Xbox));
+        let hints = match effective_family {
+            Some(family) if !ui.get_dialog_open() && !ui.get_remap_open() => hints(
+                ui.get_screen(),
+                family,
+                shoulder_menu(&ui),
+                console_mode,
+                ui.get_game_needs_emulator(),
+            ),
             _ => Vec::new(),
         };
         if *self.pad_hints.borrow() == hints {
@@ -86,12 +100,42 @@ impl Controller {
         }
     }
 
+    /// Keyboard shortcuts routed from Slint for Console Mode and quick navigation.
+    pub(super) fn nav_key_action(&self, action: &str) {
+        match action {
+            "toggle-console" => self.set_console_mode(!self.prefs.get().console_mode),
+            "up" => self.nav_button(UP),
+            "down" => self.nav_button(DOWN),
+            "left" => self.nav_button(LEFT),
+            "right" => self.nav_button(RIGHT),
+            "confirm" => self.nav_button(A),
+            "back" => self.nav_button(B),
+            "prev-tab" => self.nav_button(L),
+            "next-tab" => self.nav_button(R),
+            _ => {}
+        }
+    }
+
     fn nav_button(&self, button: u32) {
         let button = crate::mapping::as_seen(button, crate::i18n::rtl());
         let Some(ui) = self.ui() else { return };
+        if ui.get_about_open() {
+            if button == B {
+                ui.set_about_open(false);
+            }
+            return;
+        }
+        if ui.get_whats_new_open() {
+            if button == B {
+                ui.set_whats_new_open(false);
+            }
+            return;
+        }
         if ui.get_dialog_open() {
             if button == B {
                 self.close_dialog();
+            } else if button == A && !ui.get_dialog_asks_name() {
+                self.dialog_accepted(ui.get_dialog_value().to_string());
             }
             return;
         }
@@ -118,10 +162,18 @@ impl Controller {
             (SCREEN_LIBRARY, L) => self.step_sidebar(-1),
             (SCREEN_LIBRARY, R) => self.step_sidebar(1),
             (SCREEN_LIBRARY, START) => self.open_settings(),
+            (SCREEN_LIBRARY, SELECT) => self.set_console_mode(!self.prefs.get().console_mode),
+            (SCREEN_LIBRARY, X) => {
+                if !self.offline.get() {
+                    self.set_downloaded_only(!ui.get_downloaded_only());
+                }
+            }
             (SCREEN_LIBRARY, Y) => self.surprise(),
             (SCREEN_GAME, A) => {
                 if ui.get_game_downloaded() && !ui.get_game_busy() {
                     self.play_game();
+                } else if ui.get_game_needs_emulator() {
+                    self.configure_game_emulator();
                 } else if ui.get_game_playable() && ui.get_game_can_download() {
                     self.download_game();
                 }
@@ -130,6 +182,15 @@ impl Controller {
                 if ui.get_can_edit_collections() {
                     self.toggle_favorite();
                 }
+            }
+            (SCREEN_GAME, Y) => self.configure_game_emulator(),
+            (SCREEN_GAME, UP) => {
+                let next = (ui.get_game_scroll() + GAME_SCROLL_STEP).min(0.0);
+                ui.set_game_scroll(next);
+            }
+            (SCREEN_GAME, DOWN) => {
+                let next = ui.get_game_scroll() - GAME_SCROLL_STEP;
+                ui.set_game_scroll(next);
             }
             (SCREEN_GAME, L | R) => match shoulder_menu(&ui) {
                 Some(Menu::Versions) => {
@@ -153,8 +214,139 @@ impl Controller {
                 ui.set_settings_section(section);
                 self.settings_section_changed(section);
             }
+            (SCREEN_SETTINGS, UP) => self.step_settings_focus(-1),
+            (SCREEN_SETTINGS, DOWN) => self.step_settings_focus(1),
+            (SCREEN_SETTINGS, LEFT) => self.adjust_settings_focus(-1),
+            (SCREEN_SETTINGS, RIGHT) => self.adjust_settings_focus(1),
+            (SCREEN_SETTINGS, A) => self.activate_settings_focus(),
+            (SCREEN_SETTINGS, X) if ui.get_settings_section() == 4 => {
+                let next = !self.console_filter_all.get();
+                ui.set_settings_console_filter_all(next);
+                self.console_filter_changed(next);
+            }
             _ => {}
         }
+    }
+
+    fn settings_row_count(&self, ui: &crate::AppWindow) -> i32 {
+        match ui.get_settings_section() {
+            0 => GENERAL_SETTINGS_ROWS,
+            4 => ui.get_settings_consoles().row_count() as i32,
+            5 => ui.get_settings_looks().row_count() as i32,
+            _ => 0,
+        }
+    }
+
+    fn step_settings_focus(&self, delta: i32) {
+        let Some(ui) = self.ui() else { return };
+        let count = self.settings_row_count(&ui);
+        if count <= 0 {
+            return;
+        }
+        let current = self.settings_focus.get();
+        let next = if current < 0 {
+            0
+        } else {
+            (current + delta).clamp(0, count - 1)
+        };
+        self.settings_focus.set(next);
+        ui.set_settings_focus(next);
+    }
+
+    fn adjust_settings_focus(&self, delta: i32) {
+        let Some(ui) = self.ui() else { return };
+        let focus = self.settings_focus.get();
+        if focus < 0 {
+            self.step_settings_focus(0);
+            return;
+        }
+        match ui.get_settings_section() {
+            0 => {
+                match focus {
+                    0 => {
+                        let next = i32::from(ui.get_pref_console_mode() == 0);
+                        ui.set_pref_console_mode(next);
+                    }
+                    1 => ui.set_pref_pause_unfocused(!ui.get_pref_pause_unfocused()),
+                    2 => ui.set_pref_resume(!ui.get_pref_resume()),
+                    3 => ui.set_pref_fullscreen(!ui.get_pref_fullscreen()),
+                    4 => ui.set_pref_keep_unpacked_discs(!ui.get_pref_keep_unpacked_discs()),
+                    5 => {
+                        let next = (ui.get_pref_volume() + delta as f32 * 10.0).clamp(0.0, 100.0);
+                        ui.set_pref_volume(next);
+                    }
+                    6 => {
+                        let next =
+                            (ui.get_pref_mouse_speed() + delta as f32 * 20.0).clamp(10.0, 300.0);
+                        ui.set_pref_mouse_speed(next);
+                    }
+                    7 => {
+                        let next = (ui.get_pref_ui_scale() + delta).rem_euclid(3);
+                        ui.set_pref_ui_scale(next);
+                    }
+                    8 => {
+                        let count = ui.get_pref_languages().row_count().max(1) as i32;
+                        let next = (ui.get_pref_language() + delta).rem_euclid(count);
+                        ui.set_pref_language(next);
+                    }
+                    9 => {
+                        let next = (ui.get_pref_appearance() + delta).rem_euclid(3);
+                        ui.set_pref_appearance(next);
+                    }
+                    10 => {
+                        let next = (ui.get_pref_console_order() + delta).rem_euclid(3);
+                        ui.set_pref_console_order(next);
+                    }
+                    11 => ui.set_pref_check_updates(!ui.get_pref_check_updates()),
+                    _ => return,
+                }
+                self.prefs_changed();
+            }
+            4 => {
+                let consoles = ui.get_settings_consoles();
+                let Some(group) = consoles.row_data(focus as usize) else {
+                    return;
+                };
+                let count = group.emulator_choices.row_count() as i32;
+                if count > 1 {
+                    let next = (group.emulator_index + delta).rem_euclid(count);
+                    self.console_emulator_changed(group.slug.to_string(), next);
+                }
+            }
+            5 => {
+                let looks = ui.get_settings_looks();
+                let Some(console) = looks.row_data(focus as usize) else {
+                    return;
+                };
+                if let Some(setting) = console.settings.row_data(0) {
+                    let count = setting.choices.row_count() as i32;
+                    if count > 1 {
+                        let next = (setting.current + delta).rem_euclid(count);
+                        self.look_setting_changed(console.slug.to_string(), 0, next);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn activate_settings_focus(&self) {
+        let Some(ui) = self.ui() else { return };
+        let focus = self.settings_focus.get();
+        if focus < 0 {
+            self.step_settings_focus(0);
+            return;
+        }
+        if ui.get_settings_section() == 4 {
+            let consoles = ui.get_settings_consoles();
+            if let Some(group) = consoles.row_data(focus as usize) {
+                if group.use_custom {
+                    self.choose_custom_emulator_program(group.slug.to_string());
+                    return;
+                }
+            }
+        }
+        self.adjust_settings_focus(1);
     }
 
     fn move_card(&self, dir: Dir) {
@@ -192,12 +384,12 @@ impl Controller {
         }
     }
 
-    fn step_sidebar(&self, step: i32) {
+    pub(super) fn step_sidebar(&self, step: i32) {
         let Some(ui) = self.ui() else { return };
         let keys: Vec<String> = ui
             .get_sidebar()
             .iter()
-            .filter(|e| !e.header)
+            .filter(|e| !e.header && !e.note)
             .map(|e| e.key.to_string())
             .collect();
         if keys.is_empty() {
@@ -223,7 +415,6 @@ fn tab_step(button: u32, rtl: bool) -> i32 {
     }
 }
 
-/// The version LB or RB moves to from `index`, staying put at either end of the list.
 /// A menu on the game page the shoulder buttons step through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Menu {
@@ -253,7 +444,13 @@ fn version_step(button: u32, index: i32, count: usize) -> Option<usize> {
 /// The buttons in a hint and what pressing them does.
 pub(super) type Hint = (Vec<Badge>, &'static str);
 
-fn hints(screen: i32, family: Family, menu: Option<Menu>) -> Vec<Hint> {
+fn hints(
+    screen: i32,
+    family: Family,
+    menu: Option<Menu>,
+    console_mode: bool,
+    needs_emulator: bool,
+) -> Vec<Hint> {
     let key = |button: Button| badge(family, button);
     let shoulders = vec![key(Button::LeftTrigger), key(Button::RightTrigger)];
     match screen {
@@ -265,14 +462,27 @@ fn hints(screen: i32, family: Family, menu: Option<Menu>) -> Vec<Hint> {
             (vec![key(family.confirm())], gettext_noop!("Open")),
             (shoulders, gettext_noop!("Change list")),
             (vec![key(Button::West)], gettext_noop!("Surprise me")),
+            (
+                vec![key(Button::Select)],
+                if console_mode {
+                    gettext_noop!("Desktop mode")
+                } else {
+                    gettext_noop!("Console mode")
+                },
+            ),
             (vec![key(Button::Start)], gettext_noop!("Settings")),
         ],
         SCREEN_GAME => [
             Some((
                 vec![key(family.confirm())],
-                gettext_noop!("Play or download"),
+                if needs_emulator {
+                    gettext_noop!("Choose emulator")
+                } else {
+                    gettext_noop!("Play or download")
+                },
             )),
             Some((vec![key(Button::North)], gettext_noop!("Favorite"))),
+            Some((vec![key(Button::West)], gettext_noop!("Emulator"))),
             menu.map(|menu| match menu {
                 Menu::Versions => (shoulders.clone(), gettext_noop!("Change version")),
                 Menu::Files => (shoulders.clone(), gettext_noop!("Change file")),
@@ -283,6 +493,11 @@ fn hints(screen: i32, family: Family, menu: Option<Menu>) -> Vec<Hint> {
         .flatten()
         .collect(),
         SCREEN_SETTINGS => vec![
+            (
+                vec![Badge::Text(gettext_noop!("D-pad"))],
+                gettext_noop!("Move / Change"),
+            ),
+            (vec![key(family.confirm())], gettext_noop!("Select")),
             (shoulders, gettext_noop!("Change section")),
             (vec![key(family.back())], gettext_noop!("Back")),
         ],
@@ -310,30 +525,41 @@ mod tests {
 
     #[test]
     fn hints_name_the_buttons_of_the_controller_in_use() {
-        let library = hints(SCREEN_LIBRARY, Family::Xbox, None);
+        let library = hints(SCREEN_LIBRARY, Family::Xbox, None, false, false);
         assert_eq!(library[1], (vec![Badge::Text("A")], "Open"));
         assert_eq!(
             library[2],
             (vec![Badge::Text("LB"), Badge::Text("RB")], "Change list")
         );
         assert_eq!(library[3], (vec![Badge::Text("X")], "Surprise me"));
-        let game = hints(SCREEN_GAME, Family::Ps5, None);
+        assert_eq!(library[4].1, "Console mode");
+        let console_library = hints(SCREEN_LIBRARY, Family::Xbox, None, true, false);
+        assert_eq!(console_library[4].1, "Desktop mode");
+        let game = hints(SCREEN_GAME, Family::Ps5, None, false, false);
         assert_eq!(
             game[0],
             (vec![Badge::Shape(Shape::Cross)], "Play or download")
         );
-        assert_eq!(game[2], (vec![Badge::Shape(Shape::Circle)], "Back"));
-        assert_eq!(game.len(), 3);
-        let versioned = hints(SCREEN_GAME, Family::Xbox, Some(Menu::Versions));
+        assert_eq!(game[3], (vec![Badge::Shape(Shape::Circle)], "Back"));
+        assert_eq!(game.len(), 4);
+        let unconfigured = hints(SCREEN_GAME, Family::Xbox, None, false, true);
+        assert_eq!(unconfigured[0].1, "Choose emulator");
+        let versioned = hints(
+            SCREEN_GAME,
+            Family::Xbox,
+            Some(Menu::Versions),
+            false,
+            false,
+        );
         assert_eq!(
-            versioned[2],
+            versioned[3],
             (vec![Badge::Text("LB"), Badge::Text("RB")], "Change version")
         );
-        assert_eq!(versioned[3], (vec![Badge::Text("B")], "Back"));
-        let files = hints(SCREEN_GAME, Family::Xbox, Some(Menu::Files));
-        assert_eq!(files[2].1, "Change file");
-        let settings = hints(SCREEN_SETTINGS, Family::Nintendo, None);
-        assert_eq!(settings[1], (vec![Badge::Text("B")], "Back"));
+        assert_eq!(versioned[4], (vec![Badge::Text("B")], "Back"));
+        let files = hints(SCREEN_GAME, Family::Xbox, Some(Menu::Files), false, false);
+        assert_eq!(files[3].1, "Change file");
+        let settings = hints(SCREEN_SETTINGS, Family::Nintendo, None, false, false);
+        assert_eq!(settings[3], (vec![Badge::Text("B")], "Back"));
     }
 
     #[test]

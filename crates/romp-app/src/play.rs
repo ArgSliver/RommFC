@@ -1874,7 +1874,7 @@ pub fn launch(
     let ui = game.primary();
     ui.show()?;
     crate::scale::track(ui);
-    if opts.prefs.fullscreen {
+    if opts.prefs.launches_fullscreen() {
         ui.window().set_fullscreen(true);
         ui.set_fullscreen(true);
     }

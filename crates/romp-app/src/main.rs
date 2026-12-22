@@ -15,6 +15,7 @@ mod controllers;
 mod cores;
 mod covers;
 mod credentials;
+mod custom_emulators;
 mod details;
 mod dock;
 mod download;
@@ -88,6 +89,12 @@ struct Args {
     jit: bool,
     #[arg(long)]
     vulkan: bool,
+    /// Start in full-screen controller-friendly Console Mode.
+    #[arg(long, alias = "console-mode", conflicts_with = "desktop")]
+    console: bool,
+    /// Start in Desktop Mode even if Console Mode was previously saved.
+    #[arg(long, alias = "desktop-mode", conflicts_with = "console")]
+    desktop: bool,
     /// Plays the game briefly as a test, writing a frame to this folder, and exits with an error
     /// if it doesn't play.
     #[arg(long, requires = "core")]
@@ -127,11 +134,18 @@ fn main() -> anyhow::Result<()> {
     slint::BackendSelector::new()
         .with_winit_custom_application_handler(mouse::RawMouse)
         .select()?;
+    let mode_override = if args.console {
+        Some(true)
+    } else if args.desktop {
+        Some(false)
+    } else {
+        None
+    };
     match (args.core, args.rom) {
         (Some(core), Some(rom)) => play::run(core, rom, args.jit, args.vulkan, args.smoke),
         _ => {
             // Started only now, with this RomP's window, store and background work all gone.
-            if let Some(program) = app::run()? {
+            if let Some(program) = app::run(mode_override)? {
                 if let Err(e) = self_update::start(&program) {
                     tracing::error!("starting the updated RomP at {}: {e}", program.display());
                 }

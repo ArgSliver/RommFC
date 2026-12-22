@@ -6,3 +6,8 @@ Exec=romp
 Icon=romp
 Categories=Game;Emulator;
 Terminal=false
+Actions=console-mode;
+
+[Desktop Action console-mode]
+Name=Open in Console Mode
+Exec=romp --console

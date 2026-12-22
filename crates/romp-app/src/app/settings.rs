@@ -118,6 +118,7 @@ impl Controller {
         ui.set_pref_language(i32::from(prefs.language));
         ui.set_pref_appearance(i32::from(prefs.appearance));
         ui.set_pref_console_order(i32::from(prefs.console_order));
+        ui.set_pref_console_mode(i32::from(prefs.console_mode));
         ui.set_pref_ui_scale(
             UI_SCALES
                 .iter()
@@ -137,6 +138,71 @@ impl Controller {
         ui.set_settings_section(SECTION_PLAYERS);
         let _ = ui.show();
         self.open_settings();
+    }
+
+    pub(super) fn open_console_settings(&self, query: &str) {
+        let Some(ui) = self.ui() else { return };
+        *self.console_search.borrow_mut() = query.to_string();
+        ui.set_settings_console_search(query.into());
+        ui.set_settings_section(SECTION_CONSOLES);
+        self.open_settings();
+    }
+
+    pub(super) fn set_console_mode(&self, enabled: bool) {
+        let before = self.prefs.get();
+        if before.console_mode == enabled {
+            self.apply_console_mode(enabled);
+            return;
+        }
+        let prefs = Preferences {
+            console_mode: enabled,
+            ..before
+        };
+        self.save_preferences(prefs);
+        if let Some(ui) = self.ui() {
+            ui.set_pref_console_mode(i32::from(enabled));
+        }
+        self.apply_console_mode(enabled);
+    }
+
+    pub(super) fn apply_console_mode(&self, enabled: bool) {
+        let Some(ui) = self.ui() else { return };
+        if enabled && !ui.window().is_fullscreen() {
+            let observed = crate::restore::Observed::of(ui.window());
+            let store = self.shared.store.lock().unwrap();
+            let previous = crate::restore::Placement::from_json(
+                store.get(crate::restore::WINDOW_KEY).as_deref(),
+            );
+            if let Some(placement) = crate::restore::Placement::update(previous, &observed) {
+                store.set(crate::restore::WINDOW_KEY, &placement.to_json());
+            }
+        }
+        ui.set_console_mode(enabled);
+        ui.window().set_fullscreen(enabled);
+        if !enabled {
+            let placement = crate::restore::Placement::from_json(
+                self.shared
+                    .store
+                    .lock()
+                    .unwrap()
+                    .get(crate::restore::WINDOW_KEY)
+                    .as_deref(),
+            );
+            if let Some(p) = placement {
+                p.apply(ui.window());
+            }
+        }
+        self.rebuild_rows();
+        if enabled
+            && ui.get_screen() == SCREEN_LIBRARY
+            && self.nav_card.get().is_none()
+            && !self.library.borrow().games.is_empty()
+        {
+            self.focus_card(Some(0));
+        }
+        if let Some(running) = self.running.borrow().as_ref() {
+            running.apply_prefs(&self.prefs.get());
+        }
     }
 
     pub(super) fn prefs_changed(&self) {
@@ -160,6 +226,7 @@ impl Controller {
             whats_new: self.prefs.get().whats_new,
             keep_unpacked_discs: ui.get_pref_keep_unpacked_discs(),
             console_order: u8::try_from(ui.get_pref_console_order()).unwrap_or(0),
+            console_mode: ui.get_pref_console_mode() == 1,
         };
         let before = self.prefs.get();
         if prefs == before {
@@ -169,6 +236,9 @@ impl Controller {
             crate::scale::set_factor(prefs.scale_factor());
         }
         self.save_preferences(prefs);
+        if prefs.console_mode != before.console_mode {
+            self.apply_console_mode(prefs.console_mode);
+        }
         if let Some(running) = self.running.borrow().as_ref() {
             running.apply_prefs(&prefs);
         }
@@ -245,6 +315,11 @@ impl Controller {
     }
 
     pub(super) fn settings_section_changed(&self, section: i32) {
+        let focus = if self.prefs.get().console_mode { 0 } else { -1 };
+        self.settings_focus.set(focus);
+        if let Some(ui) = self.ui() {
+            ui.set_settings_focus(focus);
+        }
         let watching = section == SECTION_PLAYERS;
         if watching {
             self.refresh_devices();
@@ -272,7 +347,9 @@ impl Controller {
     pub(super) fn close_settings(&self) {
         self.remap_close();
         self.settings_timer.borrow_mut().take();
+        self.settings_focus.set(-1);
         if let Some(ui) = self.ui() {
+            ui.set_settings_focus(-1);
             ui.set_screen(SCREEN_LIBRARY);
         }
     }
@@ -803,65 +880,319 @@ impl Controller {
         )
     }
 
+    pub(super) fn custom_emulators(&self) -> crate::custom_emulators::CustomEmulators {
+        crate::custom_emulators::from_json(
+            self.shared
+                .store
+                .lock()
+                .unwrap()
+                .get(crate::custom_emulators::STORE_KEY)
+                .as_deref(),
+        )
+    }
+
+    fn save_custom_emulators(&self, map: &crate::custom_emulators::CustomEmulators) {
+        let json = crate::custom_emulators::to_json(map);
+        self.shared
+            .store
+            .lock()
+            .unwrap()
+            .set(crate::custom_emulators::STORE_KEY, &json);
+        self.show_consoles();
+        if self.current_game().is_some() {
+            self.refresh_game_page(false);
+        }
+    }
+
+    pub(super) fn console_search_changed(&self, query: String) {
+        *self.console_search.borrow_mut() = query;
+        self.show_consoles();
+    }
+
+    pub(super) fn console_filter_changed(&self, all: bool) {
+        self.console_filter_all.set(all);
+        self.show_consoles();
+    }
+
+    pub(super) fn console_emulator_changed(&self, slug: String, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let cores = console_settings::cores_for(&slug);
+        let builtin_count = builtin_emulator_count(&slug, &cores);
+        let mut custom = self.custom_emulators();
+        if index >= builtin_count {
+            // Selected "Custom emulator" (or custom entry).
+            let entry = custom.entry(slug).or_default();
+            entry.enabled = true;
+            self.save_custom_emulators(&custom);
+            return;
+        }
+        // Selected a built-in emulator or "None".
+        if let Some(entry) = custom.get_mut(&slug) {
+            entry.enabled = false;
+            self.save_custom_emulators(&custom);
+        }
+        if !cores.is_empty() && index < cores.len() {
+            let mut chosen = self.console_choices();
+            let key = console_settings::core_key(&slug);
+            if console_settings::choose(&mut chosen, &key, index) {
+                let json = serde_json::to_string(&chosen).expect("console settings serialize");
+                self.shared
+                    .store
+                    .lock()
+                    .unwrap()
+                    .set(console_settings::STORE_KEY, &json);
+            }
+        }
+        self.show_consoles();
+    }
+
+    pub(super) fn choose_custom_emulator_program(&self, slug: String) {
+        if self.choosing_custom_emulator.replace(true) {
+            return;
+        }
+        self.shared.rt.spawn(async move {
+            let program = rfd::AsyncFileDialog::new()
+                .pick_file()
+                .await
+                .map(|f| f.path().to_string_lossy().into_owned());
+            on_ui(move |c| {
+                c.choosing_custom_emulator.set(false);
+                if let Some(program) = program {
+                    c.set_custom_emulator_program(slug, program);
+                }
+            });
+        });
+    }
+
+    pub(super) fn set_custom_emulator_program(&self, slug: String, program: String) {
+        let trimmed = program.trim();
+        let mut custom = self.custom_emulators();
+        if trimmed.is_empty() {
+            custom.remove(&slug);
+        } else {
+            let entry = crate::custom_emulators::CustomEmulator::from_program(trimmed);
+            custom.insert(slug, entry);
+        }
+        self.save_custom_emulators(&custom);
+    }
+
+    pub(super) fn set_custom_emulator_args(&self, slug: String, args: String) {
+        let mut custom = self.custom_emulators();
+        let entry = custom.entry(slug).or_default();
+        entry.args = args.trim().to_string();
+        let json = crate::custom_emulators::to_json(&custom);
+        self.shared
+            .store
+            .lock()
+            .unwrap()
+            .set(crate::custom_emulators::STORE_KEY, &json);
+    }
+
+    pub(super) fn set_custom_emulator_fullscreen_args(&self, slug: String, args: String) {
+        let mut custom = self.custom_emulators();
+        let entry = custom.entry(slug).or_default();
+        entry.fullscreen_args = args.trim().to_string();
+        let json = crate::custom_emulators::to_json(&custom);
+        self.shared
+            .store
+            .lock()
+            .unwrap()
+            .set(crate::custom_emulators::STORE_KEY, &json);
+    }
+
+    pub(super) fn clear_custom_emulator(&self, slug: String) {
+        let mut custom = self.custom_emulators();
+        custom.remove(&slug);
+        self.save_custom_emulators(&custom);
+    }
+
     pub(super) fn show_consoles(&self) {
         let Some(ui) = self.ui() else { return };
         let chosen = self.console_choices();
-        let groups: Vec<ConsoleGroup> = console_settings::console_groups(&chosen)
-            .filter_map(|console| {
+        let custom_map = self.custom_emulators();
+        let query = self.console_search.borrow().trim().to_lowercase();
+        let show_all = self.console_filter_all.get();
+
+        let library_platforms = self.shared.store.lock().unwrap().platforms(false);
+        let has_library = !library_platforms.is_empty();
+        let include_catalog = show_all || !has_library || !query.is_empty();
+
+        // Collect (slug, display_name, in_library), deduplicated by slug.
+        let mut entries: Vec<(String, String, bool)> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        for p in &library_platforms {
+            if seen.insert(p.slug.clone()) {
+                entries.push((p.slug.clone(), p.name.clone(), true));
+            }
+        }
+        for slug in custom_map.keys() {
+            if seen.insert(slug.clone()) {
+                let name = known_platform_name(slug)
+                    .unwrap_or(slug.as_str())
+                    .to_string();
+                entries.push((slug.clone(), name, false));
+            }
+        }
+        if include_catalog {
+            for (slug, name) in crate::custom_emulators::KNOWN_PLATFORMS {
+                if seen.insert((*slug).to_string()) {
+                    entries.push(((*slug).to_string(), (*name).to_string(), false));
+                }
+            }
+        }
+
+        // Filter by search query (matches console name, slug, or configured emulator name).
+        if !query.is_empty() {
+            entries.retain(|(slug, name, _)| {
+                name.to_lowercase().contains(&query)
+                    || slug.to_lowercase().contains(&query)
+                    || custom_map
+                        .get(slug)
+                        .is_some_and(|e| e.display_name().to_lowercase().contains(&query))
+            });
+        }
+
+        // Keep library consoles first, then alphabetical by display name.
+        entries.sort_by(|a, b| {
+            b.2.cmp(&a.2)
+                .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+        });
+
+        let groups: Vec<ConsoleGroup> = entries
+            .into_iter()
+            .map(|(slug, name, in_library)| {
+                let cores = console_settings::cores_for(&slug);
+                let builtin_standalone = builtin_standalone_name(&slug);
+                let has_builtin = !cores.is_empty() || builtin_standalone.is_some();
+                let custom = custom_map.get(&slug);
+                let use_custom = custom.is_some_and(|e| e.enabled);
+
+                let custom_label = match custom.filter(|e| e.has_program()) {
+                    Some(e) => tr!("Custom ({})", e.display_name()),
+                    None => tr!("Custom emulator"),
+                };
+                let mut emulator_choices: Vec<slint::SharedString> = Vec::new();
+                if !cores.is_empty() {
+                    emulator_choices.extend(cores.iter().map(|c| slint::SharedString::from(c.name)));
+                } else if let Some(standalone) = builtin_standalone {
+                    emulator_choices.push(standalone.into());
+                } else {
+                    emulator_choices.push(tr!("None").into());
+                }
+                emulator_choices.push(custom_label.into());
+
+                let emulator_index = if use_custom {
+                    (emulator_choices.len() - 1) as i32
+                } else if !cores.is_empty() {
+                    let selected_id = console_settings::chosen_core(&chosen, &slug)
+                        .map(|c| c.id)
+                        .unwrap_or(cores[0].id);
+                    cores
+                        .iter()
+                        .position(|c| c.id == selected_id)
+                        .unwrap_or(0) as i32
+                } else {
+                    0
+                };
+
+                let emulator_detail = if use_custom {
+                    match custom.filter(|e| e.has_program()) {
+                        Some(e) => tr!(
+                            "Launches games in {}. Uses full screen in Console Mode or when full screen is enabled.",
+                            e.display_name()
+                        ),
+                        None => tr!(
+                            "Choose an emulator executable, AppImage, or command (such as flatpak run …) below."
+                        ),
+                    }
+                } else if cores.len() > 1 {
+                    translate(console_settings::EMULATOR_DETAIL)
+                } else if has_builtin {
+                    tr!("Uses RomP's built-in emulator. Switch to Custom emulator to use your own.")
+                } else {
+                    tr!("No built-in emulator yet. Choose Custom emulator to bring your own.")
+                };
+
                 let mut options: Vec<ConsoleOption> = Vec::new();
-                let cores = console_settings::cores_for(console.platform);
-                if cores.len() > 1 {
-                    options.push(ConsoleOption {
-                        key: console_settings::core_key(console.platform).into(),
-                        label: translate(console_settings::EMULATOR_LABEL).into(),
-                        detail: translate(console_settings::EMULATOR_DETAIL).into(),
-                        choices: ModelRc::new(VecModel::from(
-                            cores
-                                .iter()
-                                .map(|c| slint::SharedString::from(c.name))
-                                .collect::<Vec<_>>(),
-                        )),
-                        current: cores.iter().position(|c| c.id == console.core).unwrap_or(0)
-                            as i32,
-                    });
-                }
-                if crate::cores::has_graphics_choice(console.core) {
-                    options.push(ConsoleOption {
-                        key: console_settings::graphics_key(console.core).into(),
-                        label: translate(console_settings::GRAPHICS_LABEL).into(),
-                        detail: translate(console_settings::GRAPHICS_DETAIL).into(),
-                        choices: ModelRc::new(VecModel::from(
-                            console_settings::GRAPHICS_CHOICES
-                                .map(slint::SharedString::from)
-                                .to_vec(),
-                        )),
-                        current: console_settings::graphics_selected(&chosen, console.core) as i32,
-                    });
-                }
-                // Resolution settings need the Vulkan renderer, which isn't everywhere.
-                if !console.vulkan || console_settings::uses_vulkan(console.core, &chosen) {
-                    options.extend(console.settings.iter().map(|setting| {
-                        ConsoleOption {
-                            key: setting.key.into(),
-                            label: translate(setting.label).into(),
-                            detail: translate(setting.detail).into(),
-                            choices: ModelRc::new(VecModel::from(
-                                setting
-                                    .choices
-                                    .iter()
-                                    .map(|c| translate(c.label).into())
-                                    .collect::<Vec<slint::SharedString>>(),
-                            )),
-                            current: console_settings::selected(setting, &chosen) as i32,
+                if !use_custom {
+                    let settings_platform = if slug == "wii" { "ngc" } else { slug.as_str() };
+                    if let Some(console) = console_settings::console_groups(&chosen)
+                        .find(|c| c.platform == settings_platform)
+                    {
+                        if crate::cores::has_graphics_choice(console.core) {
+                            options.push(ConsoleOption {
+                                key: console_settings::graphics_key(console.core).into(),
+                                label: translate(console_settings::GRAPHICS_LABEL).into(),
+                                detail: translate(console_settings::GRAPHICS_DETAIL).into(),
+                                choices: ModelRc::new(VecModel::from(
+                                    console_settings::GRAPHICS_CHOICES
+                                        .map(slint::SharedString::from)
+                                        .to_vec(),
+                                )),
+                                current: console_settings::graphics_selected(&chosen, console.core)
+                                    as i32,
+                            });
                         }
-                    }));
+                        if !console.vulkan || console_settings::uses_vulkan(console.core, &chosen) {
+                            options.extend(console.settings.iter().map(|setting| {
+                                ConsoleOption {
+                                    key: setting.key.into(),
+                                    label: translate(setting.label).into(),
+                                    detail: translate(setting.detail).into(),
+                                    choices: ModelRc::new(VecModel::from(
+                                        setting
+                                            .choices
+                                            .iter()
+                                            .map(|c| translate(c.label).into())
+                                            .collect::<Vec<slint::SharedString>>(),
+                                    )),
+                                    current: console_settings::selected(setting, &chosen) as i32,
+                                }
+                            }));
+                        }
+                    }
                 }
-                (!options.is_empty()).then(|| ConsoleGroup {
-                    name: console.name.into(),
+
+                let custom_program = custom.map(|e| e.program.clone()).unwrap_or_default();
+                let custom_args = custom.map(|e| e.args.clone()).unwrap_or_default();
+                let custom_fullscreen_args =
+                    custom.map(|e| e.fullscreen_args.clone()).unwrap_or_default();
+                let custom_note = if use_custom {
+                    match crate::custom_emulators::validate_program(&custom_program) {
+                        crate::custom_emulators::ProgramStatus::Empty
+                        | crate::custom_emulators::ProgramStatus::Ready(_) => String::new(),
+                        crate::custom_emulators::ProgramStatus::NotFound => tr!(
+                            "RomP can't find this program. Check the path or choose another."
+                        ),
+                        crate::custom_emulators::ProgramStatus::NotExecutable(_) => tr!(
+                            "This file isn't marked executable. Run chmod +x on it to launch games."
+                        ),
+                    }
+                } else {
+                    String::new()
+                };
+
+                ConsoleGroup {
+                    slug: slug.into(),
+                    name: name.into(),
+                    in_library,
+                    has_builtin,
+                    use_custom,
+                    emulator_detail: emulator_detail.into(),
+                    custom_program: custom_program.into(),
+                    custom_args: custom_args.into(),
+                    custom_fullscreen_args: custom_fullscreen_args.into(),
+                    custom_note: custom_note.into(),
+                    emulator_choices: ModelRc::new(VecModel::from(emulator_choices)),
+                    emulator_index,
                     options: ModelRc::new(VecModel::from(options)),
-                })
+                }
             })
             .collect();
+
         ui.set_settings_consoles(ModelRc::new(VecModel::from(groups)));
     }
 
@@ -1114,6 +1445,33 @@ impl Controller {
 /// A picked index, kept within `list`.
 fn index_within(index: i32, list: &[&str]) -> u8 {
     index.clamp(0, list.len() as i32 - 1) as u8
+}
+
+fn builtin_standalone_name(slug: &str) -> Option<&'static str> {
+    if slug == crate::xemu::PLATFORM {
+        Some("xemu")
+    } else if slug == crate::rpcs3::PLATFORM && crate::rpcs3::available() {
+        Some("RPCS3")
+    } else {
+        None
+    }
+}
+
+/// Number of entries before "Custom emulator" in a console's emulator dropdown.
+fn builtin_emulator_count(_slug: &str, cores: &[&'static crate::cores::CoreInfo]) -> usize {
+    if cores.is_empty() {
+        1
+    } else {
+        cores.len()
+    }
+}
+
+fn known_platform_name(slug: &str) -> Option<&'static str> {
+    crate::custom_emulators::KNOWN_PLATFORMS
+        .iter()
+        .find(|(s, _)| *s == slug)
+        .map(|(_, name)| *name)
+        .or_else(|| console_settings::platform_name(slug))
 }
 
 /// xemu and RPCS3 read the keyboard layout Romp writes into their settings, but bind controllers

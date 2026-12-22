@@ -13,7 +13,21 @@ export struct DeviceRow { key: string, name: string, detail: string, player: int
 export struct StorageRow { label: string, size: string }
 export struct LicenseRow { name: string, license: string, url: string }
 export struct ConsoleOption { key: string, label: string, detail: string, choices: [string], current: int }
-export struct ConsoleGroup { name: string, options: [ConsoleOption] }
+export struct ConsoleGroup {
+    slug: string,
+    name: string,
+    in-library: bool,
+    has-builtin: bool,
+    use-custom: bool,
+    emulator-detail: string,
+    custom-program: string,
+    custom-args: string,
+    custom-fullscreen-args: string,
+    custom-note: string,
+    emulator-choices: [string],
+    emulator-index: int,
+    options: [ConsoleOption],
+}
 export struct LookSetting { label: string, choices: [string], current: int }
 export struct LookConsole { slug: string, name: string, settings: [LookSetting] }
 export struct KeyHint { keys: string, action: string }
@@ -799,8 +813,9 @@ component SectionHeader inherits Rectangle {
 component Card inherits Rectangle {
     in property <GameCard> game;
     in property <length> shelf: 230px;
+    in property <bool> console-mode;
     callback clicked();
-    width: 172px;
+    width: root.console-mode ? 212px : 172px;
     height: root.shelf + 60px;
     accessible-role: button;
     accessible-label: root.game.title;
@@ -814,13 +829,13 @@ component Card inherits Rectangle {
         Rectangle {
             height: root.shelf;
             property <float> aspect: root.game.aspect > 0 ? root.game.aspect : 0.71;
-            property <length> box-width: min(self.width, 230px * self.aspect);
+            property <length> box-width: min(self.width, root.shelf * self.aspect);
             Rectangle {
                 width: parent.box-width;
                 height: parent.box-width / parent.aspect;
                 x: (parent.width - self.width) / 2;
                 y: parent.height - self.height;
-                border-radius: 8px;
+                border-radius: root.console-mode ? 10px : 8px;
                 clip: true;
                 background: Theme.surface-muted;
                 if root.game.has-cover: Image {
@@ -869,13 +884,20 @@ component Card inherits Rectangle {
                 }
                 if touch.has-hover: Rectangle { background: Theme.hover; }
                 if root.game.focused || keys.has-focus: Rectangle {
-                    border-radius: 8px;
-                    border-width: 3px;
+                    border-radius: root.console-mode ? 10px : 8px;
+                    border-width: root.console-mode ? 4px : 3px;
                     border-color: Theme.accent;
                 }
             }
         }
-        Text { horizontal-alignment: Locale.start; text: root.game.title; overflow: elide; font-weight: 600; }
+        Text {
+            horizontal-alignment: Locale.start;
+            text: root.game.title;
+            overflow: elide;
+            font-size: root.console-mode ? Theme.font-body-large : Theme.font-body;
+            font-weight: root.game.focused ? 700 : 600;
+            color: root.game.focused ? Theme.text-strong : Theme.text;
+        }
         Row {
             spacing: 4px;
             Text { horizontal-alignment: Locale.start; text: root.game.platform; overflow: elide; color: Theme.text-muted; font-size: Theme.font-small; horizontal-stretch: 1; }
@@ -1041,11 +1063,27 @@ component Library inherits Rectangle {
     in-out property <int> players-index;
     callback players-changed(int);
     callback downloaded-only-toggled(bool);
+    in property <bool> console-mode;
+    in property <bool> pad-connected;
+    callback toggle-console-mode();
+    callback step-sidebar(int);
+    callback nav-key(string);
+    callback request-quit();
     in property <int> focus-row: -1;
     in-out property <length> scroll-y <=> games.content-y;
     in property <length> focus-top;
     in property <length> focus-bottom;
     background: Theme.background;
+    changed console-mode => {
+        if root.console-mode && !root.page-open {
+            console-keys.focus();
+        }
+    }
+    changed page-open => {
+        if root.console-mode && !root.page-open {
+            console-keys.focus();
+        }
+    }
     // A narrow window has no room for the console filter, so it lets go of it.
     changed compact => {
         if root.compact && root.platform-filter != "" {
@@ -1064,9 +1102,26 @@ component Library inherits Rectangle {
         }
     }
 
+    console-keys := FocusScope {
+        enabled: root.console-mode && !root.page-open;
+        key-pressed(event) => {
+            if event.text == Key.F11 { root.nav-key("toggle-console"); return accept; }
+            if event.text == Key.UpArrow { root.nav-key("up"); return accept; }
+            if event.text == Key.DownArrow { root.nav-key("down"); return accept; }
+            if event.text == Key.LeftArrow { root.nav-key("left"); return accept; }
+            if event.text == Key.RightArrow { root.nav-key("right"); return accept; }
+            if event.text == Key.Return { root.nav-key("confirm"); return accept; }
+            if event.text == "[" || event.text == Key.PageUp { root.nav-key("prev-tab"); return accept; }
+            if event.text == "]" || event.text == Key.PageDown { root.nav-key("next-tab"); return accept; }
+            return reject;
+        }
+    }
+
     Row {
         sidebar-pane := Rectangle {
-            width: root.compact ? 64px : root.sidebar-width;
+            visible: !root.console-mode;
+            clip: true;
+            width: root.console-mode ? 0px : (root.compact ? 64px : root.sidebar-width);
             animate width { duration: root.resizing ? 0ms : 150ms; easing: ease-out; }
             background: Theme.sidebar;
             Rectangle {
@@ -1310,15 +1365,109 @@ component Library inherits Rectangle {
             Rectangle {
                 visible: !root.page-open;
                 VerticalLayout {
-                    padding-top: 18px;
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    padding-bottom: 8px;
-                    spacing: 12px;
-                    Row {
-                        flex-wrap: wrap;
+                    padding-top: root.console-mode ? 20px : 18px;
+                    padding-left: root.console-mode ? 28px : 20px;
+                    padding-right: root.console-mode ? 28px : 16px;
+                    padding-bottom: root.console-mode ? 48px : 8px;
+                    spacing: root.console-mode ? 16px : 12px;
+                    if root.console-mode: Row {
                         vertical-stretch: 0;
-                        spacing: 12px;
+                        spacing: 14px;
+                        cross-axis-alignment: center;
+                        AppTile { size: 36px; icon: root.app-icon; has-icon: root.has-app-icon; }
+                        IconButton {
+                            icon: Locale.rtl ? @image-url("icons/forward.svg") : @image-url("icons/back.svg");
+                            tooltip: @tr("Previous console or list (LB)");
+                            clicked => { root.step-sidebar(-1); }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                horizontal-alignment: Locale.start;
+                                text: root.heading;
+                                font-size: Theme.font-display;
+                                font-weight: 800;
+                                color: Theme.text-strong;
+                                overflow: elide;
+                            }
+                            Text {
+                                horizontal-alignment: Locale.start;
+                                text: root.sync-status != "" ? root.heading-detail + "  ·  " + root.sync-status : root.heading-detail;
+                                font-size: Theme.font-body;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        IconButton {
+                            icon: Locale.rtl ? @image-url("icons/back.svg") : @image-url("icons/forward.svg");
+                            tooltip: @tr("Next console or list (RB)");
+                            clicked => { root.step-sidebar(1); }
+                        }
+                        Row {
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+                            if root.pad-connected: Rectangle {
+                                height: 28px;
+                                width: pad-pill.preferred-width + 16px;
+                                border-radius: 14px;
+                                background: Theme.accent-soft;
+                                pad-pill := Row {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+                                    alignment: center;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Image { source: @image-url("icons/gamepad.svg"); width: 14px; height: 14px; colorize: Theme.accent-text; }
+                                    }
+                                    Text { text: @tr("Controller"); font-size: Theme.font-small; font-weight: 600; color: Theme.accent-text; vertical-alignment: center; }
+                                }
+                            }
+                            ToolbarChoice {
+                                icon: @image-url("icons/downloaded.svg");
+                                selected: root.downloaded-only;
+                                enabled: !root.offline;
+                                tooltip: root.offline ? @tr("Only downloaded games are available offline")
+                                    : root.downloaded-only ? @tr("Show all games") : @tr("Show only downloaded games");
+                                clicked => {
+                                    if self.enabled { root.downloaded-only-toggled(!root.downloaded-only); }
+                                }
+                            }
+                            IconButton {
+                                icon: @image-url("icons/dice.svg");
+                                tooltip: @tr("Surprise me");
+                                enabled: root.rows.length > 0;
+                                clicked => { root.surprise-me(); }
+                            }
+                            IconButton {
+                                icon: @image-url("icons/settings.svg");
+                                tooltip: @tr("Settings (Start)");
+                                clicked => { root.open-settings(); }
+                            }
+                            IconButton {
+                                icon: @image-url("icons/exit-fullscreen.svg");
+                                tooltip: @tr("Switch to Desktop mode (F11)");
+                                clicked => { root.toggle-console-mode(); }
+                            }
+                            IconButton {
+                                icon: @image-url("icons/quit.svg");
+                                tooltip: @tr("Quit RomP");
+                                clicked => { root.request-quit(); }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        visible: !root.console-mode;
+                        clip: true;
+                        vertical-stretch: 0;
+                        height: root.console-mode ? 0px : desktop-header.preferred-height;
+                        desktop-header := Row {
+                            width: parent.width;
+                            flex-wrap: wrap;
+                            vertical-stretch: 0;
+                            spacing: 12px;
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
@@ -1463,9 +1612,15 @@ component Library inherits Rectangle {
                                 enabled: root.rows.length > 0;
                                 clicked => { root.surprise-me(); }
                             }
+                            IconButton {
+                                icon: @image-url("icons/fullscreen.svg");
+                                tooltip: @tr("Switch to Console mode (F11)");
+                                clicked => { root.toggle-console-mode(); }
+                            }
                             if root.syncing: Spinner { indeterminate: true; width: 20px; height: 20px; }
                             if !root.syncing: IconButton { icon: @image-url("icons/refresh.svg"); tooltip: @tr("Refresh library"); clicked => { root.refresh(); } }
                         }
+                    }
                     }
                     if root.update-shown: Rectangle {
                         vertical-stretch: 0;
@@ -1513,7 +1668,7 @@ component Library inherits Rectangle {
                     }
                     grid := Rectangle {
                         vertical-stretch: 1;
-                        property <int> columns: max(1, floor((self.width - 24px) / 188px));
+                        property <int> columns: max(1, floor((self.width - 24px) / (root.console-mode ? 232px : 188px)));
                         changed columns => { root.columns-changed(self.columns); }
                         init => { root.columns-changed(self.columns); }
                         if root.rows.length == 0: VerticalLayout {
@@ -1534,13 +1689,14 @@ component Library inherits Rectangle {
                             for row[i] in root.rows: HorizontalLayout {
                                 property <int> index: i;
                                 padding: 8px;
-                                spacing: 16px;
+                                spacing: root.console-mode ? 20px : 16px;
                                 alignment: Locale.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                                 init => { root.row-shown(i); }
                                 changed index => { root.row-shown(self.index); }
                                 for game in row.cards: Card {
                                     game: game;
                                     shelf: row.shelf * 1px;
+                                    console-mode: root.console-mode;
                                     clicked => { root.open-game(game.id); }
                                 }
                             }
@@ -1790,12 +1946,14 @@ component GamePage inherits FocusScope {
     in property <bool> in-library;
     in property <bool> busy;
     in property <bool> playable;
+    in property <bool> needs-emulator;
     in property <bool> installs-systems;
     in property <bool> can-download;
     in property <float> progress;
     in property <string> status;
     in property <bool> conflict;
     in property <string> conflict-text;
+    in-out property <length> scroll-y <=> page.content-y;
     callback keep-local();
     callback keep-server();
     callback back();
@@ -1804,6 +1962,7 @@ component GamePage inherits FocusScope {
     callback play();
     callback play-installing();
     callback delete();
+    callback configure-emulator();
     callback open-game(int);
     in property <bool> show-collections;
     in property <bool> can-edit-collections;
@@ -1882,7 +2041,7 @@ component GamePage inherits FocusScope {
                 padding-left: 24px;
                 padding-right: 24px;
                 padding-top: root.has-banner ? 120px : 8px;
-                padding-bottom: 32px;
+                padding-bottom: 56px;
                 spacing: 32px;
                 HorizontalLayout {
                     spacing: 28px;
@@ -1916,6 +2075,11 @@ component GamePage inherits FocusScope {
                             padding-top: 8px;
                             alignment: start;
                             spacing: 10px;
+                            if root.needs-emulator: Button {
+                                text: @tr("Choose emulator…");
+                                primary: true;
+                                clicked => { root.configure-emulator(); }
+                            }
                             if !root.downloaded && !root.busy && root.playable: Button {
                                 text: @tr("Download");
                                 primary: true;
@@ -1924,11 +2088,12 @@ component GamePage inherits FocusScope {
                             }
                             if root.busy: ProgressIndicator { width: 220px; progress: root.progress; }
                             if root.busy: Button { text: @tr("Cancel"); clicked => { root.cancel(); } }
-                            if root.downloaded && !root.busy && !root.installs-systems: Button { text: @tr("Play"); primary: true; clicked => { root.play(); } }
-                            if root.downloaded && !root.busy && root.installs-systems: PlayChoices {
+                            if root.downloaded && !root.busy && !root.installs-systems && root.playable: Button { text: @tr("Play"); primary: true; clicked => { root.play(); } }
+                            if root.downloaded && !root.busy && root.installs-systems && root.playable: PlayChoices {
                                 play => { root.play(); }
                                 play-installing => { root.play-installing(); }
                             }
+                            if !root.needs-emulator: Button { text: @tr("Emulator…"); clicked => { root.configure-emulator(); } }
                             if root.downloaded && !root.in-library && !root.busy: Button { text: @tr("Delete download"); clicked => { root.delete(); } }
                             if root.show-collections: Button {
                                 text: root.favorite ? @tr("♥ In favorites") : @tr("♡ Add to favorites");
@@ -2480,6 +2645,17 @@ component SettingsPage inherits FocusScope {
     in property <[StorageRow]> storage;
     in property <[ConsoleGroup]> consoles;
     callback console-option-changed(string, int);
+    in-out property <string> console-search;
+    in-out property <bool> console-filter-all;
+    callback console-search-changed(string);
+    callback console-filter-changed(bool);
+    callback console-emulator-changed(string, int);
+    callback choose-custom-emulator-program(string);
+    callback set-custom-emulator-program(string, string);
+    callback set-custom-emulator-args(string, string);
+    callback set-custom-emulator-fullscreen-args(string, string);
+    callback clear-custom-emulator(string);
+    in property <int> focus-index: -1;
     in property <[LookConsole]> looks;
     callback look-setting-changed(string, int, int);
     in property <string> storage-total;
@@ -2497,6 +2673,7 @@ component SettingsPage inherits FocusScope {
     in-out property <int> language;
     in-out property <int> appearance;
     in-out property <int> console-order;
+    in-out property <int> console-mode-pref;
     callback prefs-changed();
     in-out property <bool> nintendo-labels;
     in-out property <bool> stick-dpad;
@@ -2567,37 +2744,54 @@ component SettingsPage inherits FocusScope {
                     padding-left: 24px;
                     padding-right: 24px;
                     padding-top: 20px;
-                    padding-bottom: 32px;
+                    padding-bottom: 56px;
                     spacing: 16px;
                     if root.section == 0: VerticalLayout {
                         spacing: 16px;
                         SectionHeading { subtitle: @tr("How games behave on this computer."); }
                         Panel {
                             SettingRow {
+                                highlight: root.focus-index == 0;
+                                label: @tr("Interface mode");
+                                detail: @tr("Console mode opens RomP full screen with larger cards, full controller navigation, and launches games in full screen. Press F11 to switch anytime.");
+                                ComboBox {
+                                    width: 160px;
+                                    model: [@tr("Desktop"), @tr("Console")];
+                                    current-index <=> root.console-mode-pref;
+                                    selected => { root.prefs-changed(); }
+                                }
+                            }
+                            SettingRow {
+                                divider: true;
+                                highlight: root.focus-index == 1;
                                 label: @tr("Pause when the game window isn't focused");
                                 detail: @tr("Switching to another window pauses the game. Coming back resumes it.");
                                 Switch { checked <=> root.pause-unfocused; toggled => { root.prefs-changed(); } }
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 2;
                                 label: @tr("Resume where you left off");
                                 detail: @tr("Starting a game continues from the automatic save made when you last quit it.");
                                 Switch { checked <=> root.resume; toggled => { root.prefs-changed(); } }
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 3;
                                 label: @tr("Start games in full screen");
-                                detail: @tr("Press F11 in a game to switch at any time.");
+                                detail: @tr("Press F11 in a game to switch at any time. Always enabled in Console mode.");
                                 Switch { checked <=> root.fullscreen; toggled => { root.prefs-changed(); } }
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 4;
                                 label: @tr("Keep unpacked discs");
                                 detail: @tr("Disc games kept in a zip or .7z start faster after the first time. An unpacked disc takes as much room as the disc itself.");
                                 Switch { checked <=> root.keep-unpacked-discs; toggled => { root.prefs-changed(); } }
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 5;
                                 label: @tr("Game volume");
                                 detail: round(root.volume) + "%";
                                 Slider {
@@ -2610,6 +2804,7 @@ component SettingsPage inherits FocusScope {
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 6;
                                 label: @tr("Captured mouse speed");
                                 detail: @tr("{}% · Only while an emulator captures the mouse", round(root.mouse-speed));
                                 Slider {
@@ -2623,6 +2818,7 @@ component SettingsPage inherits FocusScope {
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 7;
                                 label: @tr("Interface size");
                                 detail: @tr("Makes text and controls in this window larger.");
                                 ComboBox {
@@ -2634,6 +2830,7 @@ component SettingsPage inherits FocusScope {
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 8;
                                 label: @tr("Language");
                                 detail: @tr("Some text changes once you leave this screen.");
                                 ComboBox {
@@ -2645,6 +2842,7 @@ component SettingsPage inherits FocusScope {
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 9;
                                 label: @tr("Appearance");
                                 detail: @tr("Light or dark, or the same as your system.");
                                 ComboBox {
@@ -2656,6 +2854,7 @@ component SettingsPage inherits FocusScope {
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 10;
                                 label: @tr("Console order");
                                 detail: @tr("The order of consoles in the sidebar. Release years come from RomM 5.5 or newer; a console with no year comes last.");
                                 ComboBox {
@@ -2668,6 +2867,7 @@ component SettingsPage inherits FocusScope {
                         }
                         Panel {
                             SettingRow {
+                                highlight: root.focus-index == 11;
                                 label: @tr("Check for updates");
                                 detail: @tr("Once a day, RomP asks GitHub for its newest version, and tells you when there is one.");
                                 Switch { checked <=> root.check-updates; toggled => { root.prefs-changed(); } }
@@ -2869,75 +3069,223 @@ component SettingsPage inherits FocusScope {
                     }
                     if root.section == 4: VerticalLayout {
                         spacing: 16px;
-                        SectionHeading { subtitle: @tr("Settings for each console's emulator. Changes apply the next time you start a game."); }
-                        for group in root.consoles: VerticalLayout {
+                        SectionHeading { subtitle: @tr("Choose an emulator and settings for each console. Bring your own emulator for Nintendo Switch or any other RomM console."); }
+                        Row {
+                            spacing: 10px;
+                            FocusScope {
+                                horizontal-stretch: 1;
+                                height: console-search-field.preferred-height;
+                                key-pressed(event) => {
+                                    if event.text == Key.Escape && root.console-search != "" {
+                                        root.console-search = "";
+                                        root.console-search-changed("");
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                                console-search-field := LineEdit {
+                                    width: parent.width;
+                                    placeholder-text: @tr("Search consoles (e.g. Switch, PS2, Wii…)");
+                                    text <=> root.console-search;
+                                    edited(text) => { root.console-search-changed(text); }
+                                }
+                                if root.console-search != "": IconButton {
+                                    x: Locale.rtl ? 4px : parent.width - self.width - 4px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 24px;
+                                    height: 24px;
+                                    icon: @image-url("icons/close.svg");
+                                    tooltip: @tr("Clear search");
+                                    clicked => {
+                                        root.console-search = "";
+                                        root.console-search-changed("");
+                                        console-search-field.focus();
+                                    }
+                                }
+                            }
+                            ComboBox {
+                                width: 170px;
+                                model: [@tr("My library"), @tr("All RomM consoles")];
+                                current-index: root.console-filter-all ? 1 : 0;
+                                selected => {
+                                    root.console-filter-all = self.current-index == 1;
+                                    root.console-filter-changed(root.console-filter-all);
+                                }
+                            }
+                        }
+                        for group[gi] in root.consoles: VerticalLayout {
                             spacing: 8px;
-                            Text { horizontal-alignment: Locale.start; text: group.name; font-size: Theme.font-body-large; font-weight: 700; }
+                            Row {
+                                spacing: 8px;
+                                Text {
+                                    horizontal-alignment: Locale.start;
+                                    vertical-alignment: center;
+                                    text: group.name;
+                                    font-size: Theme.font-body-large;
+                                    font-weight: 700;
+                                    color: Theme.text-strong;
+                                }
+                                Rectangle {
+                                    height: 20px;
+                                    width: slug-text.preferred-width + 12px;
+                                    border-radius: 10px;
+                                    background: Theme.surface-muted;
+                                    slug-text := Text {
+                                        text: group.slug;
+                                        font-size: Theme.font-caption;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
                             Panel {
-                                for option[i] in group.options: SettingRow {
-                                    divider: i > 0;
-                                    label: option.label;
-                                    detail: option.detail;
+                                SettingRow {
+                                    highlight: root.focus-index == gi;
+                                    label: @tr("Emulator");
+                                    detail: group.emulator-detail;
                                     ComboBox {
-                                        width: 150px;
-                                        model: option.choices;
-                                        current-index: option.current;
-                                        selected => { root.console-option-changed(option.key, self.current-index); }
+                                        width: 195px;
+                                        model: group.emulator-choices;
+                                        current-index: group.emulator-index;
+                                        selected => { root.console-emulator-changed(group.slug, self.current-index); }
+                                    }
+                                }
+                                if !group.use-custom: VerticalLayout {
+                                    for option in group.options: SettingRow {
+                                        divider: true;
+                                        label: option.label;
+                                        detail: option.detail;
+                                        ComboBox {
+                                            width: 195px;
+                                            model: option.choices;
+                                            current-index: option.current;
+                                            selected => { root.console-option-changed(option.key, self.current-index); }
+                                        }
+                                    }
+                                }
+                                if group.use-custom: VerticalLayout {
+                                    SettingRow {
+                                        divider: true;
+                                        label: @tr("Program");
+                                        detail: @tr("Path to an executable or AppImage, or a command like flatpak run …");
+                                        Row {
+                                            spacing: 8px;
+                                            LineEdit {
+                                                width: 240px;
+                                                text: group.custom-program;
+                                                placeholder-text: @tr("Choose program…");
+                                                accepted(text) => { root.set-custom-emulator-program(group.slug, text); }
+                                                changed shown => { self.text = self.shown; }
+                                                property <string> shown: group.custom-program;
+                                            }
+                                            Button {
+                                                text: @tr("Choose…");
+                                                clicked => { root.choose-custom-emulator-program(group.slug); }
+                                            }
+                                            Button {
+                                                text: @tr("Clear");
+                                                enabled: group.custom-program != "";
+                                                clicked => { root.clear-custom-emulator(group.slug); }
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        divider: true;
+                                        label: @tr("Launch arguments");
+                                        detail: @tr("Use {{rom}} where the game file path goes. Auto-filled for known emulators.");
+                                        LineEdit {
+                                            width: 240px;
+                                            text: group.custom-args;
+                                            placeholder-text: "{rom}";
+                                            edited(text) => { root.set-custom-emulator-args(group.slug, text); }
+                                            accepted(text) => { root.set-custom-emulator-args(group.slug, text); }
+                                            changed shown => { self.text = self.shown; }
+                                            property <string> shown: group.custom-args;
+                                        }
+                                    }
+                                    SettingRow {
+                                        divider: true;
+                                        label: @tr("Fullscreen flag");
+                                        detail: @tr("Added automatically in Console mode or when Start games in full screen is on.");
+                                        LineEdit {
+                                            width: 240px;
+                                            text: group.custom-fullscreen-args;
+                                            placeholder-text: "--fullscreen";
+                                            edited(text) => { root.set-custom-emulator-fullscreen-args(group.slug, text); }
+                                            accepted(text) => { root.set-custom-emulator-fullscreen-args(group.slug, text); }
+                                            changed shown => { self.text = self.shown; }
+                                            property <string> shown: group.custom-fullscreen-args;
+                                        }
+                                    }
+                                    if group.custom-note != "": HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 4px;
+                                        padding-bottom: 10px;
+                                        WrappedText {
+                                            text: group.custom-note;
+                                            font-size: Theme.font-small;
+                                            text-color: Theme.warning;
+                                        }
                                     }
                                 }
                             }
                         }
                         if root.consoles.length == 0: Text { horizontal-alignment: Locale.start;
-                            text: @tr("None of the emulators on this computer has settings yet.");
+                            text: @tr("No consoles match your search.");
                             color: Theme.text-muted;
                         }
-                        Rectangle { height: 8px; }
-                        Text { horizontal-alignment: Locale.start; text: @tr("PICO-8"); font-size: Theme.font-body-large; font-weight: 700; }
-                        Panel {
-                            SettingRow {
-                                label: @tr("Emulator");
-                                detail: root.pico8-usable ? @tr("PICO-8 opens in a window of its own. Leave it with Ctrl+Q, or Alt+F4 on Windows.") : @tr("To play in PICO-8 itself, say where your copy is below.");
-                                ComboBox {
-                                    width: 150px;
-                                    enabled: root.pico8-usable;
-                                    model: ["FAKE-08", "PICO-8"];
-                                    current-index: root.pico8-plays;
-                                    selected => { root.pico8-emulator-changed(self.current-index); }
+                        if root.console-search == "": VerticalLayout {
+                            spacing: 10px;
+                            Rectangle { height: 8px; }
+                            Text { horizontal-alignment: Locale.start; text: @tr("PICO-8 (built-in integration)"); font-size: Theme.font-body-large; font-weight: 700; }
+                            Panel {
+                                SettingRow {
+                                    label: @tr("Emulator");
+                                    detail: root.pico8-usable ? @tr("PICO-8 opens in a window of its own. Leave it with Ctrl+Q, or Alt+F4 on Windows.") : @tr("To play in PICO-8 itself, say where your copy is below.");
+                                    ComboBox {
+                                        width: 150px;
+                                        enabled: root.pico8-usable;
+                                        model: ["FAKE-08", "PICO-8"];
+                                        current-index: root.pico8-plays;
+                                        selected => { root.pico8-emulator-changed(self.current-index); }
+                                    }
                                 }
                             }
-                        }
-                        WrappedText {
-                            text: @tr("Where your own copy of PICO-8 is, if you have bought one. RomP looks in the usual place for it. In PICO-8, RomP's looks, menu and save sync don't reach the game, and what it saves is kept apart from FAKE-08's.");
-                            font-size: Theme.font-small;
-                            text-color: Theme.text-muted;
-                        }
-                        Row {
-                            spacing: 10px;
-                            // Typed as well as chosen: not every Linux desktop has a file dialog.
-                            LineEdit {
-                                horizontal-stretch: 1;
-                                text: root.pico8-program;
-                                placeholder-text: @tr("Not found");
-                                accessible-label: @tr("Where PICO-8 is");
-                                accepted(text) => { root.set-pico8-program(text); }
-                                // Typing ends the binding above, so a program chosen or cleared is put back by hand.
-                                changed shown => { self.text = self.shown; }
-                                property <string> shown: root.pico8-program;
+                            WrappedText {
+                                text: @tr("Where your own copy of PICO-8 is, if you have bought one. RomP looks in the usual place for it. In PICO-8, RomP's looks, menu and save sync don't reach the game, and what it saves is kept apart from FAKE-08's.");
+                                font-size: Theme.font-small;
+                                text-color: Theme.text-muted;
                             }
-                            Button { text: @tr("Choose program…"); clicked => { root.choose-pico8-program(); } }
-                            Button { text: @tr("Clear"); enabled: root.pico8-set; clicked => { root.clear-pico8-program(); } }
+                            Row {
+                                spacing: 10px;
+                                // Typed as well as chosen: not every Linux desktop has a file dialog.
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text: root.pico8-program;
+                                    placeholder-text: @tr("Not found");
+                                    accessible-label: @tr("Where PICO-8 is");
+                                    accepted(text) => { root.set-pico8-program(text); }
+                                    // Typing ends the binding above, so a program chosen or cleared is put back by hand.
+                                    changed shown => { self.text = self.shown; }
+                                    property <string> shown: root.pico8-program;
+                                }
+                                Button { text: @tr("Choose program…"); clicked => { root.choose-pico8-program(); } }
+                                Button { text: @tr("Clear"); enabled: root.pico8-set; clicked => { root.clear-pico8-program(); } }
+                            }
+                            if root.pico8-note != "": WrappedText { text: root.pico8-note; font-size: Theme.font-small; text-color: Theme.warning; }
                         }
-                        if root.pico8-note != "": WrappedText { text: root.pico8-note; font-size: Theme.font-small; text-color: Theme.warning; }
                     }
                     if root.section == 5: VerticalLayout {
                         spacing: 16px;
                         SectionHeading { subtitle: @tr("How each console's games are drawn. In a game, Look in the game menu changes it live, so you can see the difference."); }
-                        for console in root.looks: VerticalLayout {
+                        for console[ci] in root.looks: VerticalLayout {
                             spacing: 8px;
                             Text { horizontal-alignment: Locale.start; text: console.name; font-size: Theme.font-body-large; font-weight: 700; }
                             Panel {
                                 for setting[i] in console.settings: SettingRow {
                                     divider: i > 0;
+                                    highlight: i == 0 && root.focus-index == ci;
                                     label: setting.label;
                                     ComboBox {
                                         width: 150px;
@@ -3749,6 +4097,24 @@ export component AppWindow inherits Window {
     in property <[StorageRow]> settings-storage;
     in property <[LicenseRow]> about-licenses;
     in property <[ConsoleGroup]> settings-consoles;
+    in-out property <string> settings-console-search;
+    in-out property <bool> settings-console-filter-all;
+    in-out property <int> settings-focus: -1;
+    in-out property <bool> console-mode;
+    in property <bool> pad-connected;
+    callback toggle-console-mode();
+    callback step-sidebar(int);
+    callback nav-key(string);
+    callback request-quit();
+    callback console-search-changed(string);
+    callback console-filter-changed(bool);
+    callback console-emulator-changed(string, int);
+    callback choose-custom-emulator-program(string);
+    callback set-custom-emulator-program(string, string);
+    callback set-custom-emulator-args(string, string);
+    callback set-custom-emulator-fullscreen-args(string, string);
+    callback clear-custom-emulator(string);
+    callback configure-game-emulator();
     in property <[LookConsole]> settings-looks;
     callback look-setting-changed(string, int, int);
     callback console-option-changed(string, int);
@@ -3792,6 +4158,7 @@ export component AppWindow inherits Window {
     in-out property <int> pref-language;
     in-out property <int> pref-appearance;
     in-out property <int> pref-console-order;
+    in-out property <int> pref-console-mode;
     callback prefs-changed();
     in-out property <bool> pref-nintendo-labels;
     in-out property <bool> pref-stick-dpad;
@@ -3879,10 +4246,12 @@ export component AppWindow inherits Window {
     in property <bool> game-in-library;
     in property <bool> game-busy;
     in property <bool> game-playable;
+    in property <bool> game-needs-emulator;
     in property <bool> game-installs-systems;
     in property <bool> game-can-download;
     in property <float> game-progress;
     in property <string> game-status;
+    in-out property <length> game-scroll;
     callback back-to-library();
     callback download-game();
     callback cancel-download();
@@ -3991,6 +4360,12 @@ export component AppWindow inherits Window {
                 enabled: root.in-library && !root.syncing && !root.offline;
                 activated => { root.refresh(); }
             }
+            MenuItem {
+                title: root.console-mode ? @tr("Switch to Desktop mode") : @tr("Switch to Console mode");
+                shortcut: @keys(F11);
+                enabled: root.in-library;
+                activated => { root.toggle-console-mode(); }
+            }
             MenuSeparator { }
             MenuItem {
                 title: @tr("Settings…");
@@ -4048,6 +4423,12 @@ export component AppWindow inherits Window {
     library := Library {
         visible: root.in-library;
         narrow: root.narrow;
+        console-mode: root.console-mode;
+        pad-connected: root.pad-connected;
+        toggle-console-mode => { root.toggle-console-mode(); }
+        step-sidebar(step) => { root.step-sidebar(step); }
+        nav-key(action) => { root.nav-key(action); }
+        request-quit => { root.request-quit(); }
         page-open: root.screen == 3 || root.screen == 4;
         user-label: root.user-label;
         sidebar: root.sidebar;
@@ -4170,16 +4551,19 @@ export component AppWindow inherits Window {
             in-library: root.game-in-library;
             busy: root.game-busy;
             playable: root.game-playable;
+            needs-emulator: root.game-needs-emulator;
             installs-systems: root.game-installs-systems;
             can-download: root.game-can-download;
             progress: root.game-progress;
             status: root.game-status;
+            scroll-y <=> root.game-scroll;
             back => { root.back-to-library(); }
             download => { root.download-game(); }
             cancel => { root.cancel-download(); }
             play => { root.play-game(); }
             play-installing => { root.play-game-installing(); }
             delete => { root.delete-game(); }
+            configure-emulator => { root.configure-game-emulator(); }
             conflict: root.save-conflict;
             conflict-text: root.conflict-text;
             keep-local => { root.keep-local-save(); }
@@ -4209,6 +4593,7 @@ export component AppWindow inherits Window {
             open-link(url) => { root.open-url(url); }
             remap-open: root.remap-open;
             section <=> root.settings-section;
+            focus-index: root.settings-focus;
             user: root.user-label;
             server: root.settings-server;
             offline: root.offline;
@@ -4233,6 +4618,16 @@ export component AppWindow inherits Window {
             storage-total: root.settings-storage-total;
             storage-busy: root.settings-storage-busy;
             consoles: root.settings-consoles;
+            console-search <=> root.settings-console-search;
+            console-filter-all <=> root.settings-console-filter-all;
+            console-search-changed(q) => { root.console-search-changed(q); }
+            console-filter-changed(all) => { root.console-filter-changed(all); }
+            console-emulator-changed(slug, idx) => { root.console-emulator-changed(slug, idx); }
+            choose-custom-emulator-program(slug) => { root.choose-custom-emulator-program(slug); }
+            set-custom-emulator-program(slug, prog) => { root.set-custom-emulator-program(slug, prog); }
+            set-custom-emulator-args(slug, args) => { root.set-custom-emulator-args(slug, args); }
+            set-custom-emulator-fullscreen-args(slug, args) => { root.set-custom-emulator-fullscreen-args(slug, args); }
+            clear-custom-emulator(slug) => { root.clear-custom-emulator(slug); }
             console-option-changed(key, index) => { root.console-option-changed(key, index); }
             looks: root.settings-looks;
             look-setting-changed(platform, row, index) => { root.look-setting-changed(platform, row, index); }
@@ -4249,6 +4644,7 @@ export component AppWindow inherits Window {
             language <=> root.pref-language;
             appearance <=> root.pref-appearance;
             console-order <=> root.pref-console-order;
+            console-mode-pref <=> root.pref-console-mode;
             prefs-changed => { root.prefs-changed(); }
             nintendo-labels <=> root.pref-nintendo-labels;
             stick-dpad <=> root.pref-stick-dpad;

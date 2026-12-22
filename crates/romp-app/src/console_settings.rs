@@ -10,7 +10,6 @@ pub const STORE_KEY: &str = "console_settings";
 /// The chosen core for a console is kept beside its settings under this prefix, so the store
 /// keeps its shape and the choice travels with everything else.
 pub const CORE_KEY_PREFIX: &str = "core:";
-pub const EMULATOR_LABEL: &str = gettext_noop!("Emulator core");
 pub const EMULATOR_DETAIL: &str = gettext_noop!(
     "Swaps the emulator that runs this console's games. Achievements work best with Beetle."
 );
@@ -318,6 +317,14 @@ pub fn console_groups(chosen: &Chosen) -> impl Iterator<Item = &'static Console>
     CONSOLES
         .iter()
         .filter(move |c| chosen_core(chosen, c.platform).is_some_and(|core| core.id == c.core))
+}
+
+/// The display name of a console that has built-in settings, if known.
+pub fn platform_name(platform: &str) -> Option<&'static str> {
+    CONSOLES
+        .iter()
+        .find(|c| c.platform == platform)
+        .map(|c| c.name)
 }
 
 /// The consoles whose emulator on this computer has settings, set up for the chosen core.

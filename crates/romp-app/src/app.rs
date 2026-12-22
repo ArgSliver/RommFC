@@ -152,6 +152,10 @@ struct Controller {
     dosbox_firmware_checked: Cell<bool>,
     choosing_library_folder: Cell<bool>,
     choosing_pico8: Cell<bool>,
+    choosing_custom_emulator: Cell<bool>,
+    console_search: RefCell<String>,
+    console_filter_all: Cell<bool>,
+    settings_focus: Cell<i32>,
     downloaded_choice: Cell<bool>,
     icon_requests: RefCell<HashSet<String>>,
     running: RefCell<Option<crate::play::RunningGame>>,
@@ -222,7 +226,7 @@ fn open_store() -> rusqlite::Result<Store> {
 }
 
 /// Runs RomP until it quits, returning the updated RomP to start when it quit to update.
-pub fn run() -> anyhow::Result<Option<std::path::PathBuf>> {
+pub fn run(console_mode_override: Option<bool>) -> anyhow::Result<Option<std::path::PathBuf>> {
     crate::vulkan::start_probe();
     let sign_ins = SignIns::new(WithFileFallback::new(
         Keychain,
@@ -246,12 +250,17 @@ pub fn run() -> anyhow::Result<Option<std::path::PathBuf>> {
     let players = crate::players::Assignments::from_json(
         shared.store.lock().unwrap().get("players").as_deref(),
     );
-    let prefs =
+    let mut prefs =
         crate::prefs::Preferences::from_json(shared.store.lock().unwrap().get("prefs").as_deref());
+    if let Some(console_mode) = console_mode_override {
+        prefs.console_mode = console_mode;
+    }
     crate::i18n::apply(crate::i18n::pick(prefs.language));
     ui.global::<crate::Locale>().set_rtl(crate::i18n::rtl());
     ui.global::<crate::Palette>()
         .set_color_scheme(prefs.color_scheme());
+    ui.set_console_mode(prefs.console_mode);
+    ui.set_pref_console_mode(i32::from(prefs.console_mode));
     let placement = Placement::from_json(shared.store.lock().unwrap().get(WINDOW_KEY).as_deref());
     let last_view = LastView::from_json(shared.store.lock().unwrap().get(VIEW_KEY).as_deref());
     let sidebar = Sidebar::from_json(shared.store.lock().unwrap().get(SIDEBAR_KEY).as_deref());
@@ -297,6 +306,10 @@ pub fn run() -> anyhow::Result<Option<std::path::PathBuf>> {
         dosbox_firmware_checked: Cell::new(false),
         choosing_library_folder: Cell::new(false),
         choosing_pico8: Cell::new(false),
+        choosing_custom_emulator: Cell::new(false),
+        console_search: RefCell::default(),
+        console_filter_all: Cell::new(false),
+        settings_focus: Cell::new(-1),
         downloaded_choice: Cell::new(false),
         icon_requests: RefCell::default(),
         running: RefCell::new(None),
@@ -361,8 +374,10 @@ pub fn run() -> anyhow::Result<Option<std::path::PathBuf>> {
     controller.start_navigation();
     controller.start();
     crate::scale::set_factor(prefs.scale_factor());
-    if let Some(p) = placement {
-        p.apply(ui.window());
+    if !prefs.console_mode {
+        if let Some(p) = placement {
+            p.apply(ui.window());
+        }
     }
     ui.window().on_close_requested(|| {
         let mut may_quit = true;
@@ -386,13 +401,27 @@ pub fn run() -> anyhow::Result<Option<std::path::PathBuf>> {
     ui.on_quit_now(|| {
         let _ = slint::quit_event_loop();
     });
+    let start_console = prefs.console_mode;
     let weak = ui.as_weak();
     slint::Timer::single_shot(Duration::ZERO, move || {
         let Some(ui) = weak.upgrade() else { return };
         crate::dock::set_icon();
         crate::dock::route_quit(quit_asked);
         match ui.show() {
-            Ok(()) => crate::scale::track(&ui),
+            Ok(()) => {
+                crate::scale::track(&ui);
+                if start_console {
+                    ui.window().set_fullscreen(true);
+                    with_controller(|c| {
+                        if ui.get_screen() == SCREEN_LIBRARY
+                            && c.nav_card.get().is_none()
+                            && !c.library.borrow().games.is_empty()
+                        {
+                            c.focus_card(Some(0));
+                        }
+                    });
+                }
+            }
             Err(e) => {
                 tracing::error!("could not open the window: {e}");
                 let _ = slint::quit_event_loop();
@@ -432,6 +461,52 @@ impl Controller {
         ui.on_settings_section_changed(|i| with_controller(|c| c.settings_section_changed(i)));
         ui.on_console_option_changed(|key, index| {
             with_controller(|c| c.console_option_changed(key.to_string(), index));
+        });
+        ui.on_console_search_changed(|query| {
+            with_controller(|c| c.console_search_changed(query.to_string()));
+        });
+        ui.on_console_filter_changed(|all| {
+            with_controller(|c| c.console_filter_changed(all));
+        });
+        ui.on_console_emulator_changed(|slug, index| {
+            with_controller(|c| c.console_emulator_changed(slug.to_string(), index));
+        });
+        ui.on_choose_custom_emulator_program(|slug| {
+            with_controller(|c| c.choose_custom_emulator_program(slug.to_string()));
+        });
+        ui.on_set_custom_emulator_program(|slug, program| {
+            with_controller(|c| {
+                c.set_custom_emulator_program(slug.to_string(), program.to_string());
+            });
+        });
+        ui.on_set_custom_emulator_args(|slug, args| {
+            with_controller(|c| c.set_custom_emulator_args(slug.to_string(), args.to_string()));
+        });
+        ui.on_set_custom_emulator_fullscreen_args(|slug, args| {
+            with_controller(|c| {
+                c.set_custom_emulator_fullscreen_args(slug.to_string(), args.to_string());
+            });
+        });
+        ui.on_clear_custom_emulator(|slug| {
+            with_controller(|c| c.clear_custom_emulator(slug.to_string()));
+        });
+        ui.on_configure_game_emulator(|| with_controller(|c| c.configure_game_emulator()));
+        ui.on_toggle_console_mode(|| {
+            with_controller(|c| c.set_console_mode(!c.prefs.get().console_mode));
+        });
+        ui.on_step_sidebar(|step| with_controller(|c| c.step_sidebar(step)));
+        ui.on_nav_key(|action| with_controller(|c| c.nav_key_action(&action)));
+        ui.on_request_quit(|| {
+            let mut quits = true;
+            with_controller(|c| {
+                quits = c.may_quit();
+                if quits {
+                    c.save_session();
+                }
+            });
+            if quits {
+                let _ = slint::quit_event_loop();
+            }
         });
         ui.on_look_setting_changed(|platform, row, index| {
             with_controller(|c| c.look_setting_changed(platform.to_string(), row, index));
@@ -1168,8 +1243,15 @@ impl Controller {
                 if crate::i18n::rtl() {
                     cards.reverse();
                 }
+                let shelf_scale = if self.prefs.get().console_mode {
+                    1.24
+                } else {
+                    1.0
+                };
                 GameRow {
-                    shelf: crate::details::shelf_height(cards.iter().map(|c| c.aspect)),
+                    shelf: (crate::details::shelf_height(cards.iter().map(|c| c.aspect))
+                        * shelf_scale)
+                        .round(),
                     cards: ModelRc::new(VecModel::from(cards)),
                 }
             })

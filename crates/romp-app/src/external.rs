@@ -344,8 +344,17 @@ impl Running {
 
 /// Starts the emulator and calls `on_exit` with its exit code and the last lines it printed.
 pub fn launch(
-    mut command: std::process::Command,
+    command: std::process::Command,
     label: &'static str,
+    on_exit: impl FnOnce(Option<i32>, Vec<String>) + Send + 'static,
+) -> std::io::Result<Running> {
+    launch_named(command, label.to_string(), on_exit)
+}
+
+/// Starts an external emulator with a dynamic log label and reports its exit code and stderr tail.
+pub fn launch_named(
+    mut command: std::process::Command,
+    label: String,
     on_exit: impl FnOnce(Option<i32>, Vec<String>) + Send + 'static,
 ) -> std::io::Result<Running> {
     use std::io::BufRead;
