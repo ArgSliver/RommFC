@@ -315,7 +315,9 @@ impl Controller {
     }
 
     pub(super) fn settings_section_changed(&self, section: i32) {
-        let focus = if self.prefs.get().console_mode { 0 } else { -1 };
+        let show =
+            self.prefs.get().console_mode || self.ui().is_some_and(|ui| ui.get_pad_connected());
+        let focus = if show { 0 } else { -1 };
         self.settings_focus.set(focus);
         if let Some(ui) = self.ui() {
             ui.set_settings_focus(focus);

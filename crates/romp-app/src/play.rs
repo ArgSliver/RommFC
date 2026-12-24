@@ -129,6 +129,13 @@ impl RunningGame {
             flash_for(core.game.primary(), text.to_string(), NOTICE_FOR);
         }
     }
+
+    pub fn close(&self) {
+        match self {
+            Self::Core(core) => (core.game.finish)(),
+            Self::External(running) => running.terminate(),
+        }
+    }
 }
 
 pub fn run(

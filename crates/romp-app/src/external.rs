@@ -340,6 +340,43 @@ impl Running {
         }
         false
     }
+
+    /// Asks the external emulator process to exit cleanly, then force-kills if it ignores SIGTERM.
+    pub fn terminate(&self) {
+        let child = self.child.clone();
+        #[cfg(unix)]
+        {
+            let pid = {
+                let mut guard = child.lock().unwrap();
+                match guard.try_wait() {
+                    Ok(None) => Some(guard.id()),
+                    _ => None,
+                }
+            };
+            if let Some(pid) = pid {
+                if let Ok(pid) = i32::try_from(pid) {
+                    // SAFETY: Sending SIGTERM to a live child PID owned by this process.
+                    unsafe {
+                        libc::kill(pid, libc::SIGTERM);
+                    }
+                }
+                std::thread::spawn(move || {
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    while Instant::now() < deadline {
+                        if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    let _ = child.lock().unwrap().kill();
+                });
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = child.lock().unwrap().kill();
+        }
+    }
 }
 
 /// Starts the emulator and calls `on_exit` with its exit code and the last lines it printed.

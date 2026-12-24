@@ -66,14 +66,22 @@ component PadBadge inherits Rectangle {
     }
 }
 
+export struct QuickMenuItem {
+    label: string,
+    shortcut: string,
+    icon-kind: int,
+    divider-before: bool,
+    danger: bool,
+}
+
 export global Brand {
-    out property <string> name: "RomP";
+    out property <string> name: "RommFC";
     out property <string> website: "https://github.com/RompEmu/RomP";
     out property <string> website-label: "github.com/RompEmu/RomP";
     out property <string> author: "Beshr Kayali Reinholdsson";
     out property <string> author-website: "https://beshr.com";
     out property <string> translate-website: "https://crowdin.com/project/romp";
-    out property <string> tagline: @tr("Play your RomM library, each game in its own sandboxed emulator.");
+    out property <string> tagline: @tr("RomM Fullscreen/Controller — Linux console launcher with bring-your-own emulators, forked from RomP.");
 }
 
 component AppTile inherits Rectangle {
@@ -830,9 +838,22 @@ component Card inherits Rectangle {
             height: root.shelf;
             property <float> aspect: root.game.aspect > 0 ? root.game.aspect : 0.71;
             property <length> box-width: min(self.width, root.shelf * self.aspect);
+            property <length> box-height: self.box-width / self.aspect;
+            if root.game.focused || keys.has-focus: Rectangle {
+                width: parent.box-width + 8px;
+                height: parent.box-height + 8px;
+                x: (parent.width - parent.box-width) / 2 - 4px;
+                y: parent.height - parent.box-height - 4px;
+                border-radius: root.console-mode ? 13px : 11px;
+                background: Theme.accent;
+                border-width: root.console-mode ? 3px : 2.5px;
+                border-color: Theme.text-strong;
+                drop-shadow-blur: root.console-mode ? 20px : 14px;
+                drop-shadow-color: Theme.dark ? #60a5faaa : #2563eb77;
+            }
             Rectangle {
                 width: parent.box-width;
-                height: parent.box-width / parent.aspect;
+                height: parent.box-height;
                 x: (parent.width - self.width) / 2;
                 y: parent.height - self.height;
                 border-radius: root.console-mode ? 10px : 8px;
@@ -883,11 +904,6 @@ component Card inherits Rectangle {
                     versions-text := Text { horizontal-alignment: center; text: @tr("{n} version" | "{n} versions" % root.game.versions); color: Theme.text-strong; font-size: Theme.font-caption; font-weight: 600; }
                 }
                 if touch.has-hover: Rectangle { background: Theme.hover; }
-                if root.game.focused || keys.has-focus: Rectangle {
-                    border-radius: root.console-mode ? 10px : 8px;
-                    border-width: root.console-mode ? 4px : 3px;
-                    border-color: Theme.accent;
-                }
             }
         }
         Text {
@@ -896,7 +912,7 @@ component Card inherits Rectangle {
             overflow: elide;
             font-size: root.console-mode ? Theme.font-body-large : Theme.font-body;
             font-weight: root.game.focused ? 700 : 600;
-            color: root.game.focused ? Theme.text-strong : Theme.text;
+            color: root.game.focused ? Theme.accent-text : Theme.text;
         }
         Row {
             spacing: 4px;
@@ -990,7 +1006,8 @@ component Library inherits Rectangle {
     in property <bool> has-app-icon;
     callback open-about();
     in property <bool> page-open;
-    public function focus-search() { search-field.focus(); }
+    property <int> search-focus-nonce;
+    public function focus-search() { root.search-focus-nonce += 1; }
     // A narrow window always shows the sidebar as a rail of icons; a wider one as the player left it.
     in property <bool> narrow;
     in-out property <length> sidebar-width: 248px;
@@ -1106,6 +1123,7 @@ component Library inherits Rectangle {
         enabled: root.console-mode && !root.page-open;
         key-pressed(event) => {
             if event.text == Key.F11 { root.nav-key("toggle-console"); return accept; }
+            if event.text == Key.F10 { root.nav-key("quick-menu"); return accept; }
             if event.text == Key.UpArrow { root.nav-key("up"); return accept; }
             if event.text == Key.DownArrow { root.nav-key("down"); return accept; }
             if event.text == Key.LeftArrow { root.nav-key("left"); return accept; }
@@ -1458,16 +1476,10 @@ component Library inherits Rectangle {
                             }
                         }
                     }
-                    Rectangle {
-                        visible: !root.console-mode;
-                        clip: true;
+                    if !root.console-mode: Row {
+                        flex-wrap: wrap;
                         vertical-stretch: 0;
-                        height: root.console-mode ? 0px : desktop-header.preferred-height;
-                        desktop-header := Row {
-                            width: parent.width;
-                            flex-wrap: wrap;
-                            vertical-stretch: 0;
-                            spacing: 12px;
+                        spacing: 12px;
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
@@ -1543,6 +1555,8 @@ component Library inherits Rectangle {
                                     reject
                                 }
                                 search-field := LineEdit {
+                                    property <int> focus-nonce: root.search-focus-nonce;
+                                    changed focus-nonce => { self.focus(); }
                                     width: parent.width;
                                     placeholder-text: @tr("Search games");
                                     text <=> root.search;
@@ -1620,7 +1634,6 @@ component Library inherits Rectangle {
                             if root.syncing: Spinner { indeterminate: true; width: 20px; height: 20px; }
                             if !root.syncing: IconButton { icon: @image-url("icons/refresh.svg"); tooltip: @tr("Refresh library"); clicked => { root.refresh(); } }
                         }
-                    }
                     }
                     if root.update-shown: Rectangle {
                         vertical-stretch: 0;
@@ -1905,8 +1918,25 @@ component Breadcrumb inherits Rectangle {
     }
 }
 
+component ActionHighlight inherits Rectangle {
+    in property <bool> active;
+    border-radius: 10px;
+    border-width: root.active ? 3px : 0px;
+    border-color: root.active ? Theme.text-strong : transparent;
+    background: root.active ? Theme.accent-soft-strong : transparent;
+    drop-shadow-blur: root.active ? 16px : 0px;
+    drop-shadow-color: root.active ? (Theme.dark ? #60a5faaa : #2563eb77) : transparent;
+    VerticalLayout {
+        padding: 3px;
+        @children
+    }
+}
+
 component GamePage inherits FocusScope {
     in property <string> back-label;
+    in property <int> focus-action: 0;
+    in property <bool> show-focus;
+    callback nav-key(string);
     in property <string> title;
     in property <string> category;
     in property <string> subtitle;
@@ -2006,6 +2036,13 @@ component GamePage inherits FocusScope {
             root.viewing += 1;
             return accept;
         }
+        if root.viewing < 0 && root.show-focus {
+            if event.text == Key.LeftArrow { root.nav-key("left"); return accept; }
+            if event.text == Key.RightArrow { root.nav-key("right"); return accept; }
+            if event.text == Key.UpArrow { root.nav-key("up"); return accept; }
+            if event.text == Key.DownArrow { root.nav-key("down"); return accept; }
+            if event.text == Key.Return { root.nav-key("confirm"); return accept; }
+        }
         return reject;
     }
 
@@ -2074,37 +2111,62 @@ component GamePage inherits FocusScope {
                         Row {
                             padding-top: 8px;
                             alignment: start;
-                            spacing: 10px;
-                            if root.needs-emulator: Button {
-                                text: @tr("Choose emulator…");
-                                primary: true;
-                                clicked => { root.configure-emulator(); }
+                            spacing: 6px;
+                            if root.needs-emulator: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 0;
+                                Button {
+                                    text: @tr("Choose emulator…");
+                                    primary: true;
+                                    clicked => { root.configure-emulator(); }
+                                }
                             }
-                            if !root.downloaded && !root.busy && root.playable: Button {
-                                text: @tr("Download");
-                                primary: true;
-                                enabled: root.can-download;
-                                clicked => { root.download(); }
+                            if !root.downloaded && !root.busy && root.playable: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 0;
+                                Button {
+                                    text: @tr("Download");
+                                    primary: true;
+                                    enabled: root.can-download;
+                                    clicked => { root.download(); }
+                                }
                             }
                             if root.busy: ProgressIndicator { width: 220px; progress: root.progress; }
-                            if root.busy: Button { text: @tr("Cancel"); clicked => { root.cancel(); } }
-                            if root.downloaded && !root.busy && !root.installs-systems && root.playable: Button { text: @tr("Play"); primary: true; clicked => { root.play(); } }
-                            if root.downloaded && !root.busy && root.installs-systems && root.playable: PlayChoices {
-                                play => { root.play(); }
-                                play-installing => { root.play-installing(); }
+                            if root.busy: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 0;
+                                Button { text: @tr("Cancel"); clicked => { root.cancel(); } }
                             }
-                            if !root.needs-emulator: Button { text: @tr("Emulator…"); clicked => { root.configure-emulator(); } }
-                            if root.downloaded && !root.in-library && !root.busy: Button { text: @tr("Delete download"); clicked => { root.delete(); } }
-                            if root.show-collections: Button {
-                                text: root.favorite ? @tr("♥ In favorites") : @tr("♡ Add to favorites");
-                                enabled: root.can-edit-collections;
-                                clicked => { root.toggle-favorite(); }
+                            if root.downloaded && !root.busy && !root.installs-systems && root.playable: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 0;
+                                Button { text: @tr("Play"); primary: true; clicked => { root.play(); } }
+                            }
+                            if root.downloaded && !root.busy && root.installs-systems && root.playable: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 0;
+                                PlayChoices {
+                                    play => { root.play(); }
+                                    play-installing => { root.play-installing(); }
+                                }
+                            }
+                            if !root.needs-emulator: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 1;
+                                Button { text: @tr("Emulator…"); clicked => { root.configure-emulator(); } }
+                            }
+                            if root.downloaded && !root.in-library && !root.busy: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 2;
+                                Button { text: @tr("Delete download"); clicked => { root.delete(); } }
+                            }
+                            if root.show-collections: ActionHighlight {
+                                active: root.show-focus && root.focus-action == 3;
+                                Button {
+                                    text: root.favorite ? @tr("♥ In favorites") : @tr("♡ Add to favorites");
+                                    enabled: root.can-edit-collections;
+                                    clicked => { root.toggle-favorite(); }
+                                }
                             }
                             if root.show-collections: Rectangle {
                                 width: collections-button.preferred-width;
                                 collections-button := Button {
+                                    y: 3px;
                                     width: parent.width;
-                                    height: parent.height;
+                                    height: parent.height - 6px;
                                     text: @tr("Collections…");
                                     enabled: root.can-edit-collections;
                                     clicked => { collections-popup.show(); }
@@ -2151,8 +2213,9 @@ component GamePage inherits FocusScope {
                             if root.show-status: Rectangle {
                                 width: status-button.preferred-width;
                                 status-button := Button {
+                                    y: 3px;
                                     width: parent.width;
-                                    height: parent.height;
+                                    height: parent.height - 6px;
                                     text: root.status-label;
                                     enabled: root.can-edit-status;
                                     clicked => { status-popup.show(); }
@@ -2537,10 +2600,18 @@ component SettingText inherits VerticalLayout {
     in property <string> label;
     in property <string> detail;
     in property <color> detail-color;
+    in property <bool> highlight;
     horizontal-stretch: 1;
     alignment: center;
     spacing: 2px;
-    Text { text: root.label; font-size: Theme.font-body-large; overflow: elide; horizontal-alignment: Locale.start; }
+    Text {
+        text: root.label;
+        font-size: Theme.font-body-large;
+        font-weight: root.highlight ? 700 : 400;
+        color: root.highlight ? Theme.text-strong : Theme.text;
+        overflow: elide;
+        horizontal-alignment: Locale.start;
+    }
     if root.detail != "": WrappedText { text: root.detail; font-size: Theme.font-small; text-color: root.detail-color; }
 }
 
@@ -2550,8 +2621,19 @@ component SettingRow inherits Rectangle {
     in property <bool> divider;
     in property <bool> highlight;
     in property <color> detail-color: Theme.text-muted;
+    border-radius: 8px;
+    border-width: root.highlight ? 2px : 0px;
+    border-color: root.highlight ? Theme.text-strong : transparent;
     background: root.highlight ? Theme.accent-soft-strong : transparent;
-    animate background { duration: 150ms; }
+    animate background { duration: 120ms; }
+    if root.highlight: Rectangle {
+        x: Locale.rtl ? parent.width - 5px : 1px;
+        y: 5px;
+        width: 4px;
+        height: parent.height - 10px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
     VerticalLayout {
         if root.divider: Rectangle { height: 1px; background: Theme.surface-muted; }
         HorizontalLayout {
@@ -2560,9 +2642,9 @@ component SettingRow inherits Rectangle {
             padding-top: 10px;
             padding-bottom: 10px;
             spacing: 12px;
-            if !Locale.rtl: SettingText { label: root.label; detail: root.detail; detail-color: root.detail-color; }
+            if !Locale.rtl: SettingText { label: root.label; detail: root.detail; detail-color: root.detail-color; highlight: root.highlight; }
             @children
-            if Locale.rtl: SettingText { label: root.label; detail: root.detail; detail-color: root.detail-color; }
+            if Locale.rtl: SettingText { label: root.label; detail: root.detail; detail-color: root.detail-color; highlight: root.highlight; }
         }
     }
 }
@@ -4023,6 +4105,255 @@ component AboutDialog inherits Rectangle {
     }
 }
 
+component QuickKeyCap inherits Rectangle {
+    in property <string> text;
+    in property <bool> on-accent;
+    height: 20px;
+    width: max(22px, cap-text.preferred-width + 10px);
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: root.on-accent ? Theme.accent-foreground.with-alpha(0.35) : Theme.border-subtle;
+    background: root.on-accent ? Theme.accent-foreground.with-alpha(0.08) : Theme.hover;
+    cap-text := Text {
+        horizontal-alignment: Locale.start;
+        text: root.text;
+        font-size: Theme.font-caption;
+        font-weight: 600;
+        color: root.on-accent ? Theme.accent-foreground.with-alpha(0.75) : Theme.text-muted;
+    }
+}
+
+component QuickMenuCard inherits Rectangle {
+    in property <string> title;
+    in property <string> status-label;
+    in property <bool> running;
+    in property <string> footer;
+    in property <[QuickMenuItem]> items;
+    in-out property <int> focus-index: 0;
+    callback activate(int);
+    callback close();
+    callback nav-key(string);
+
+    width: 360px;
+    height: card.preferred-height;
+    border-radius: 16px;
+    background: Theme.surface-raised;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: Theme.shadow;
+    TouchArea { }
+    card := VerticalLayout {
+        padding: 12px;
+        padding-top: 14px;
+        spacing: 2px;
+        Row {
+            padding-left: 6px;
+            padding-right: 6px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Text {
+                horizontal-alignment: Locale.start;
+                text: root.title;
+                font-size: Theme.font-subtitle;
+                font-weight: 700;
+                color: Theme.text-strong;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if root.running: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 7px;
+                    height: 7px;
+                    border-radius: 3.5px;
+                    background: Theme.success;
+                }
+            }
+            if root.status-label != "": Text {
+                horizontal-alignment: Locale.start;
+                text: root.status-label;
+                font-size: Theme.font-small;
+                color: Theme.text-muted;
+            }
+        }
+        for item[i] in root.items: VerticalLayout {
+            spacing: 2px;
+            if item.divider-before: Rectangle {
+                height: 7px;
+                Rectangle { height: 1px; background: Theme.divider; }
+            }
+            row := Rectangle {
+                property <bool> selected: i == root.focus-index;
+                property <bool> primary-btn: i == 0;
+                height: self.primary-btn ? 34px : 32px;
+                border-radius: Theme.radius;
+                border-width: self.primary-btn
+                    ? (self.selected ? 2px : 0px)
+                    : (self.selected ? 1.5px : 0px);
+                border-color: self.primary-btn ? Theme.text-strong : Theme.accent;
+                background: self.primary-btn
+                    ? (row-touch.pressed ? Theme.accent-pressed : row-touch.has-hover ? Theme.accent-hover : Theme.accent)
+                    : row-touch.pressed
+                        ? Theme.pressed
+                        : self.selected
+                            ? (item.danger ? #e5484d30 : Theme.accent-soft-strong)
+                            : row-touch.has-hover ? Theme.hover : transparent;
+                animate background { duration: 100ms; }
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.activate(i); }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.move && root.focus-index != i {
+                            root.focus-index = i;
+                        }
+                    }
+                }
+                Row {
+                    cross-axis-alignment: CrossAxisAlignment.center;
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    Image {
+                        source: item.icon-kind == 0 ? @image-url("icons/play.svg")
+                            : item.icon-kind == 1 ? @image-url("icons/back.svg")
+                            : item.icon-kind == 2 ? @image-url("icons/settings.svg")
+                            : item.icon-kind == 3 ? @image-url("icons/screen.svg")
+                            : item.icon-kind == 4 ? @image-url("icons/fullscreen.svg")
+                            : item.icon-kind == 5 ? @image-url("icons/exit-fullscreen.svg")
+                            : @image-url("icons/quit.svg");
+                        width: 18px;
+                        height: 18px;
+                        colorize: row.primary-btn
+                            ? Theme.accent-foreground
+                            : item.danger
+                                ? Theme.danger
+                                : row.selected || row-touch.has-hover ? Theme.text-strong : Theme.text-secondary;
+                    }
+                    Text {
+                        horizontal-alignment: Locale.start;
+                        text: item.label;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        font-size: Theme.font-body-large;
+                        font-weight: row.primary-btn ? 700 : row.selected ? 600 : 500;
+                        color: row.primary-btn
+                            ? Theme.accent-foreground
+                            : item.danger ? Theme.danger : Theme.text-strong;
+                    }
+                    if item.shortcut != "": VerticalLayout {
+                        alignment: center;
+                        QuickKeyCap { text: item.shortcut; on-accent: row.primary-btn; }
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.footer;
+            color: Theme.text-subtle;
+            font-size: Theme.font-caption;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            height: self.preferred-height + 6px;
+            vertical-alignment: bottom;
+        }
+    }
+}
+
+component QuickMenu inherits Rectangle {
+    in property <string> title;
+    in property <string> status-label;
+    in property <bool> running;
+    in property <string> footer;
+    in property <[QuickMenuItem]> items;
+    in-out property <int> focus-index: 0;
+    callback activate(int);
+    callback close();
+    callback nav-key(string);
+
+    background: Theme.scrim;
+    TouchArea { clicked => { root.close(); } }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.F10 {
+                root.close();
+                return accept;
+            }
+            if event.text == Key.UpArrow { root.nav-key("up"); return accept; }
+            if event.text == Key.DownArrow { root.nav-key("down"); return accept; }
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activate(root.focus-index);
+                return accept;
+            }
+            return reject;
+        }
+        QuickMenuCard {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            title: root.title;
+            status-label: root.status-label;
+            running: root.running;
+            footer: root.footer;
+            items: root.items;
+            focus-index <=> root.focus-index;
+            activate(i) => { root.activate(i); }
+            close => { root.close(); }
+            nav-key(k) => { root.nav-key(k); }
+        }
+    }
+}
+
+export component ExternalMenuWindow inherits Window {
+    default-font-family: Locale.font;
+    title: Brand.name;
+    icon: @image-url("icons/app-icon.png");
+    always-on-top: true;
+    no-frame: true;
+    background: Theme.surface-raised;
+    preferred-width: 360px;
+    preferred-height: card.preferred-height;
+
+    in property <string> game-title;
+    in property <string> status-label;
+    in property <string> footer;
+    in property <[QuickMenuItem]> items;
+    in-out property <int> focus-index: 0;
+    callback activate(int);
+    callback dismiss();
+    callback nav-key(string);
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.F10 {
+                root.dismiss();
+                return accept;
+            }
+            if event.text == Key.UpArrow { root.nav-key("up"); return accept; }
+            if event.text == Key.DownArrow { root.nav-key("down"); return accept; }
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activate(root.focus-index);
+                return accept;
+            }
+            return reject;
+        }
+        card := QuickMenuCard {
+            title: root.game-title;
+            status-label: root.status-label;
+            running: true;
+            footer: root.footer;
+            items: root.items;
+            focus-index <=> root.focus-index;
+            activate(i) => { root.activate(i); }
+            close => { root.dismiss(); }
+            nav-key(k) => { root.nav-key(k); }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     default-font-family: Locale.font;
     title: Brand.name;
@@ -4041,6 +4372,15 @@ export component AppWindow inherits Window {
     in-out property <bool> sidebar-collapsed <=> library.sidebar-collapsed;
     changed width => { self.narrow = self.width < 1000px; }
     init => { self.narrow = self.width < 1000px; }
+
+    in-out property <bool> quick-menu-open;
+    in property <string> quick-menu-title;
+    in property <string> quick-menu-status;
+    in property <string> quick-menu-footer;
+    in property <[QuickMenuItem]> quick-menu-items;
+    in-out property <int> quick-menu-focus: 0;
+    callback quick-menu-activate(int);
+    callback quick-menu-close();
 
     in-out property <string> server-url;
     in property <string> connect-error;
@@ -4252,6 +4592,7 @@ export component AppWindow inherits Window {
     in property <float> game-progress;
     in property <string> game-status;
     in-out property <length> game-scroll;
+    in-out property <int> game-focus: 0;
     callback back-to-library();
     callback download-game();
     callback cancel-download();
@@ -4365,6 +4706,12 @@ export component AppWindow inherits Window {
                 shortcut: @keys(F11);
                 enabled: root.in-library;
                 activated => { root.toggle-console-mode(); }
+            }
+            MenuItem {
+                title: @tr("Quick Menu");
+                shortcut: @keys(F10);
+                enabled: root.in-library;
+                activated => { root.nav-key("quick-menu"); }
             }
             MenuSeparator { }
             MenuItem {
@@ -4557,6 +4904,9 @@ export component AppWindow inherits Window {
             progress: root.game-progress;
             status: root.game-status;
             scroll-y <=> root.game-scroll;
+            focus-action: root.game-focus;
+            show-focus: root.console-mode || root.pad-connected;
+            nav-key(key) => { root.nav-key(key); }
             back => { root.back-to-library(); }
             download => { root.download-game(); }
             cancel => { root.cancel-download(); }
@@ -4751,6 +5101,17 @@ export component AppWindow inherits Window {
         destructive: root.dialog-destructive;
         accepted(value) => { root.dialog-accepted(value); }
         cancelled => { root.dialog-cancelled(); }
+    }
+    if root.quick-menu-open: QuickMenu {
+        title: root.quick-menu-title;
+        status-label: root.quick-menu-status;
+        running: false;
+        footer: root.quick-menu-footer;
+        items: root.quick-menu-items;
+        focus-index <=> root.quick-menu-focus;
+        activate(i) => { root.quick-menu-activate(i); }
+        close => { root.quick-menu-close(); }
+        nav-key(k) => { root.nav-key(k); }
     }
     if root.quit-waiting: SyncingDialog {
         games: root.quit-waiting-games;

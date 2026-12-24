@@ -156,6 +156,14 @@ struct Controller {
     console_search: RefCell<String>,
     console_filter_all: Cell<bool>,
     settings_focus: Cell<i32>,
+    game_focus: Cell<i32>,
+    quick_menu_open: Cell<bool>,
+    quick_menu_focus: Cell<i32>,
+    menu_combo: Cell<bool>,
+    closing_external: Cell<bool>,
+    external_menu: RefCell<Option<crate::ExternalMenuWindow>>,
+    external_menu_gen: Cell<u64>,
+    external_emulator_name: RefCell<String>,
     downloaded_choice: Cell<bool>,
     icon_requests: RefCell<HashSet<String>>,
     running: RefCell<Option<crate::play::RunningGame>>,
@@ -310,6 +318,14 @@ pub fn run(console_mode_override: Option<bool>) -> anyhow::Result<Option<std::pa
         console_search: RefCell::default(),
         console_filter_all: Cell::new(false),
         settings_focus: Cell::new(-1),
+        game_focus: Cell::new(0),
+        quick_menu_open: Cell::new(false),
+        quick_menu_focus: Cell::new(0),
+        menu_combo: Cell::new(false),
+        closing_external: Cell::new(false),
+        external_menu: RefCell::new(None),
+        external_menu_gen: Cell::new(0),
+        external_emulator_name: RefCell::default(),
         downloaded_choice: Cell::new(false),
         icon_requests: RefCell::default(),
         running: RefCell::new(None),
@@ -496,6 +512,8 @@ impl Controller {
         });
         ui.on_step_sidebar(|step| with_controller(|c| c.step_sidebar(step)));
         ui.on_nav_key(|action| with_controller(|c| c.nav_key_action(&action)));
+        ui.on_quick_menu_close(|| with_controller(|c| c.close_quick_menu(true)));
+        ui.on_quick_menu_activate(|index| with_controller(|c| c.activate_quick_menu(index)));
         ui.on_request_quit(|| {
             let mut quits = true;
             with_controller(|c| {
@@ -1509,6 +1527,194 @@ async fn poll_until_done(client: Client, auth: DeviceAuth) {
                 on_ui(move |c| c.pairing_finished(outcome));
                 return;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use slint::platform::software_renderer::{
+        MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel,
+    };
+    use slint::platform::{Platform, WindowAdapter};
+    use slint::PhysicalSize;
+    use std::rc::Rc;
+
+    struct TestPlatform(Rc<MinimalSoftwareWindow>);
+
+    impl Platform for TestPlatform {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    fn render_frame(win: &MinimalSoftwareWindow, buf: &mut [Rgb565Pixel], w: usize) {
+        slint::platform::update_timers_and_animations();
+        win.draw_if_needed(|renderer| {
+            renderer.render(buf, w);
+        });
+    }
+
+    #[test]
+    fn all_screens_render_without_property_recursion() {
+        let win = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        win.set_size(PhysicalSize::new(1280, 720));
+        let _ = slint::platform::set_platform(Box::new(TestPlatform(win.clone())));
+
+        let ui = AppWindow::new().expect("AppWindow::new");
+        let mut buf = vec![Rgb565Pixel(0); 1280 * 720];
+
+        // Populate a sample focused game card on SCREEN_LIBRARY.
+        let card = GameCard {
+            id: 1,
+            title: "The Legend of Zelda: Tears of the Kingdom".into(),
+            platform: "Nintendo Switch".into(),
+            aspect: 0.62,
+            has_cover: false,
+            cover: Image::default(),
+            downloaded: true,
+            in_library: false,
+            favorite: true,
+            versions: 1,
+            focused: true,
+        };
+        let row = GameRow {
+            shelf: 280.0,
+            cards: ModelRc::new(VecModel::from(vec![card])),
+        };
+        ui.set_rows(ModelRc::new(VecModel::from(vec![row])));
+        ui.set_sidebar(ModelRc::new(VecModel::from(vec![
+            crate::SidebarEntry {
+                key: "all".into(),
+                name: "All games".into(),
+                count: 1,
+                ..Default::default()
+            },
+            crate::SidebarEntry {
+                key: "switch".into(),
+                name: "Nintendo Switch".into(),
+                count: 1,
+                ..Default::default()
+            },
+        ])));
+        ui.set_pad_hints(ModelRc::new(VecModel::from(vec![crate::PadHint {
+            keys: ModelRc::new(VecModel::from(vec![crate::PadKey {
+                text: "A".into(),
+                shape: "".into(),
+            }])),
+            action: "Select".into(),
+        }])));
+        ui.set_heading("All games".into());
+        ui.set_heading_detail("1 game".into());
+        ui.set_pad_connected(true);
+
+        // 0. Sign-in / pairing screens + Library in Desktop & Console modes across sizes.
+        for &screen in &[0, 1, SCREEN_LIBRARY] {
+            ui.set_screen(screen);
+            ui.set_console_mode(false);
+            render_frame(&win, &mut buf, 1280);
+            ui.set_console_mode(true);
+            render_frame(&win, &mut buf, 1280);
+        }
+        win.set_size(PhysicalSize::new(1920, 1080));
+        let mut buf_hd = vec![Rgb565Pixel(0); 1920 * 1080];
+        render_frame(&win, &mut buf_hd, 1920);
+        ui.set_console_mode(false);
+        render_frame(&win, &mut buf_hd, 1920);
+        ui.set_console_mode(true);
+        win.set_size(PhysicalSize::new(1280, 720));
+        render_frame(&win, &mut buf, 1280);
+
+        // 2. Game Page with all action buttons visible and each focus position.
+        ui.set_screen(SCREEN_GAME);
+        ui.set_game_title("The Legend of Zelda: Tears of the Kingdom".into());
+        ui.set_game_playable(true);
+        ui.set_game_downloaded(true);
+        ui.set_game_needs_emulator(false);
+        ui.set_show_collections(true);
+        ui.set_can_edit_collections(true);
+        ui.set_show_status(true);
+        ui.set_can_edit_status(true);
+        ui.set_game_status_label("Status…".into());
+        for focus in 0..=3 {
+            ui.set_game_focus(focus);
+            render_frame(&win, &mut buf, 1280);
+        }
+
+        // 3. Settings across all 6 tabs with row 0 highlighted and a custom console card.
+        ui.set_screen(SCREEN_SETTINGS);
+        ui.set_settings_focus(0);
+        let console_group = crate::ConsoleGroup {
+            slug: "switch".into(),
+            name: "Nintendo Switch".into(),
+            in_library: true,
+            has_builtin: false,
+            emulator_choices: ModelRc::new(VecModel::from(vec![
+                slint::SharedString::from("Not configured"),
+                slint::SharedString::from("Custom (Eden)"),
+            ])),
+            emulator_index: 1,
+            emulator_detail: "Launches games in Eden.".into(),
+            use_custom: true,
+            custom_program: "/home/user/AppImages/eden.AppImage".into(),
+            custom_args: "-g {rom}".into(),
+            custom_fullscreen_args: "-f".into(),
+            custom_note: "".into(),
+            options: ModelRc::default(),
+        };
+        ui.set_settings_consoles(ModelRc::new(VecModel::from(vec![console_group])));
+        for section in 0..6 {
+            ui.set_settings_section(section);
+            render_frame(&win, &mut buf, 1280);
+        }
+
+        // 4. Quick Menu overlay (Guide button) with normal and danger items focused.
+        let menu_items = ModelRc::new(VecModel::from(vec![
+            crate::QuickMenuItem {
+                label: "Resume".into(),
+                shortcut: "Esc".into(),
+                icon_kind: 0,
+                divider_before: false,
+                danger: false,
+            },
+            crate::QuickMenuItem {
+                label: "Back to RommFC menu".into(),
+                shortcut: "".into(),
+                icon_kind: 1,
+                divider_before: false,
+                danger: false,
+            },
+            crate::QuickMenuItem {
+                label: "Quit game".into(),
+                shortcut: "".into(),
+                icon_kind: 6,
+                divider_before: true,
+                danger: true,
+            },
+        ]));
+        ui.set_quick_menu_title("RommFC".into());
+        ui.set_quick_menu_status("Console Mode".into());
+        ui.set_quick_menu_footer("Guide opens this menu".into());
+        ui.set_quick_menu_items(menu_items.clone());
+        ui.set_quick_menu_open(true);
+        for focus in 0..3 {
+            ui.set_quick_menu_focus(focus);
+            render_frame(&win, &mut buf, 1280);
+        }
+        ui.set_quick_menu_open(false);
+        render_frame(&win, &mut buf, 1280);
+
+        // 5. Floating always-on-top ExternalMenuWindow open → hide → reopen cycle.
+        for _ in 0..2 {
+            let ext = crate::ExternalMenuWindow::new().expect("ExternalMenuWindow::new");
+            ext.set_game_title("The Legend of Zelda: Tears of the Kingdom".into());
+            ext.set_status_label("Eden · Running".into());
+            ext.set_footer("Guide opens this menu".into());
+            ext.set_items(menu_items.clone());
+            ext.set_focus_index(0);
+            render_frame(&win, &mut buf, 1280);
+            let _ = ext.hide();
         }
     }
 }

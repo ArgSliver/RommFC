@@ -6,6 +6,9 @@ use crate::input::{A, B, DOWN, L, LEFT, R, RIGHT, SELECT, START, UP, X, Y};
 use crate::mapping::BUTTONS;
 use crate::navigation::{move_in_grid, Dir};
 use crate::pad_labels::{badge, Badge, Family};
+use slint::winit_030::winit::dpi::PhysicalPosition;
+use slint::winit_030::winit::window::{UserAttentionType, WindowLevel};
+use slint::winit_030::WinitWindowAccessor;
 use slint::ComponentHandle;
 use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
 use std::time::{Duration, Instant};
@@ -14,6 +17,21 @@ const SETTINGS_SECTIONS: i32 = 6;
 const GENERAL_SETTINGS_ROWS: i32 = 12;
 const DPAD: u16 = 1 << UP | 1 << DOWN | 1 << LEFT | 1 << RIGHT;
 const GAME_SCROLL_STEP: f32 = 140.0;
+const GAME_ACTION_PRIMARY: i32 = 0;
+const GAME_ACTION_EMULATOR: i32 = 1;
+const GAME_ACTION_DELETE: i32 = 2;
+const GAME_ACTION_FAVORITE: i32 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuickAction {
+    Resume,
+    CloseGame,
+    Library,
+    Settings,
+    Consoles,
+    ToggleConsoleMode,
+    Quit,
+}
 
 impl Controller {
     pub(super) fn start_navigation(&self) {
@@ -25,10 +43,20 @@ impl Controller {
     }
 
     fn nav_tick(&self) {
-        if self.running.borrow().is_some() {
+        let running_core = matches!(
+            self.running.borrow().as_ref(),
+            Some(crate::play::RunningGame::Core(_))
+        );
+        if running_core {
+            // Built-in libretro cores already handle Guide / Select+Start with their own GameMenu.
+            self.menu_combo.set(false);
             self.nav_repeat.borrow_mut().update(0, DPAD, Instant::now());
             return;
         }
+        let running_external = matches!(
+            self.running.borrow().as_ref(),
+            Some(crate::play::RunningGame::External(_))
+        );
         let (inputs, family) = {
             let mut gamepads = self.gamepads.borrow_mut();
             gamepads.poll();
@@ -38,13 +66,33 @@ impl Controller {
                 (!inputs.is_empty()).then(|| gamepads.family_in_use(&mappings).unwrap_or_default());
             (inputs, family)
         };
-        if let Some(ui) = self.ui() {
-            let connected = !inputs.is_empty();
-            if ui.get_pad_connected() != connected {
-                ui.set_pad_connected(connected);
+        let combo = inputs.iter().any(|p| p.opens_menu);
+        let combo_pressed = combo && !self.menu_combo.replace(combo);
+
+        if combo_pressed {
+            let remap_open = self.ui().is_some_and(|ui| ui.get_remap_open());
+            if !remap_open {
+                self.toggle_quick_menu(family);
             }
+            self.nav_repeat.borrow_mut().update(0, DPAD, Instant::now());
+            return;
         }
-        self.update_pad_hints(family);
+
+        if running_external && !self.quick_menu_open.get() {
+            self.nav_repeat.borrow_mut().update(0, DPAD, Instant::now());
+            return;
+        }
+
+        if !running_external {
+            if let Some(ui) = self.ui() {
+                let connected = !inputs.is_empty();
+                if ui.get_pad_connected() != connected {
+                    ui.set_pad_connected(connected);
+                }
+            }
+            self.update_pad_hints(family);
+        }
+
         let buttons = inputs.iter().fold(0u16, |b, p| b | p.menu.buttons);
         let pressed = self
             .nav_repeat
@@ -62,13 +110,17 @@ impl Controller {
         let console_mode = self.prefs.get().console_mode;
         let effective_family = family.or_else(|| console_mode.then_some(Family::Xbox));
         let hints = match effective_family {
-            Some(family) if !ui.get_dialog_open() && !ui.get_remap_open() => hints(
-                ui.get_screen(),
-                family,
-                shoulder_menu(&ui),
-                console_mode,
-                ui.get_game_needs_emulator(),
-            ),
+            Some(family)
+                if !ui.get_dialog_open() && !ui.get_remap_open() && !ui.get_quick_menu_open() =>
+            {
+                hints(
+                    ui.get_screen(),
+                    family,
+                    shoulder_menu(&ui),
+                    console_mode,
+                    ui.get_game_needs_emulator(),
+                )
+            }
             _ => Vec::new(),
         };
         if *self.pad_hints.borrow() == hints {
@@ -92,6 +144,7 @@ impl Controller {
         if crate::mouse::window_id(ui.window()) != Some(window)
             || ui.get_dialog_open()
             || ui.get_remap_open()
+            || ui.get_quick_menu_open()
         {
             return;
         }
@@ -104,6 +157,7 @@ impl Controller {
     pub(super) fn nav_key_action(&self, action: &str) {
         match action {
             "toggle-console" => self.set_console_mode(!self.prefs.get().console_mode),
+            "quick-menu" => self.toggle_quick_menu(None),
             "up" => self.nav_button(UP),
             "down" => self.nav_button(DOWN),
             "left" => self.nav_button(LEFT),
@@ -119,6 +173,16 @@ impl Controller {
     fn nav_button(&self, button: u32) {
         let button = crate::mapping::as_seen(button, crate::i18n::rtl());
         let Some(ui) = self.ui() else { return };
+        if self.quick_menu_open.get() {
+            match button {
+                UP => self.step_quick_menu(-1),
+                DOWN => self.step_quick_menu(1),
+                A => self.activate_quick_menu(self.quick_menu_focus.get()),
+                B | START => self.close_quick_menu(true),
+                _ => {}
+            }
+            return;
+        }
         if ui.get_about_open() {
             if button == B {
                 ui.set_about_open(false);
@@ -169,15 +233,13 @@ impl Controller {
                 }
             }
             (SCREEN_LIBRARY, Y) => self.surprise(),
-            (SCREEN_GAME, A) => {
-                if ui.get_game_downloaded() && !ui.get_game_busy() {
-                    self.play_game();
-                } else if ui.get_game_needs_emulator() {
-                    self.configure_game_emulator();
-                } else if ui.get_game_playable() && ui.get_game_can_download() {
-                    self.download_game();
-                }
+            (SCREEN_GAME, LEFT) => {
+                self.step_game_focus(if crate::i18n::rtl() { 1 } else { -1 });
             }
+            (SCREEN_GAME, RIGHT) => {
+                self.step_game_focus(if crate::i18n::rtl() { -1 } else { 1 });
+            }
+            (SCREEN_GAME, A) => self.activate_game_focus(),
             (SCREEN_GAME, X) => {
                 if ui.get_can_edit_collections() {
                     self.toggle_favorite();
@@ -224,6 +286,77 @@ impl Controller {
                 ui.set_settings_console_filter_all(next);
                 self.console_filter_changed(next);
             }
+            _ => {}
+        }
+    }
+
+    fn available_game_actions(&self, ui: &crate::AppWindow) -> Vec<i32> {
+        let mut actions = Vec::with_capacity(4);
+        let has_primary = ui.get_game_needs_emulator()
+            || ui.get_game_busy()
+            || (ui.get_game_playable() && (ui.get_game_downloaded() || ui.get_game_can_download()));
+        if has_primary {
+            actions.push(GAME_ACTION_PRIMARY);
+        }
+        if !ui.get_game_needs_emulator() {
+            actions.push(GAME_ACTION_EMULATOR);
+        }
+        if ui.get_game_downloaded() && !ui.get_game_in_library() && !ui.get_game_busy() {
+            actions.push(GAME_ACTION_DELETE);
+        }
+        if ui.get_show_collections() && ui.get_can_edit_collections() {
+            actions.push(GAME_ACTION_FAVORITE);
+        }
+        actions
+    }
+
+    pub(super) fn clamp_game_focus(&self) {
+        let Some(ui) = self.ui() else { return };
+        let actions = self.available_game_actions(&ui);
+        let current = self.game_focus.get();
+        let next = if actions.contains(&current) {
+            current
+        } else {
+            actions.first().copied().unwrap_or(GAME_ACTION_PRIMARY)
+        };
+        self.game_focus.set(next);
+        ui.set_game_focus(next);
+    }
+
+    fn step_game_focus(&self, delta: i32) {
+        let Some(ui) = self.ui() else { return };
+        let actions = self.available_game_actions(&ui);
+        let Some(next) = step_action_in_list(&actions, self.game_focus.get(), delta) else {
+            return;
+        };
+        self.game_focus.set(next);
+        ui.set_game_focus(next);
+    }
+
+    fn activate_game_focus(&self) {
+        let Some(ui) = self.ui() else { return };
+        let actions = self.available_game_actions(&ui);
+        let current = self.game_focus.get();
+        let action = if actions.contains(&current) {
+            current
+        } else {
+            actions.first().copied().unwrap_or(GAME_ACTION_PRIMARY)
+        };
+        match action {
+            GAME_ACTION_PRIMARY => {
+                if ui.get_game_busy() {
+                    self.cancel_download();
+                } else if ui.get_game_downloaded() {
+                    self.play_game();
+                } else if ui.get_game_needs_emulator() {
+                    self.configure_game_emulator();
+                } else if ui.get_game_playable() && ui.get_game_can_download() {
+                    self.download_game();
+                }
+            }
+            GAME_ACTION_EMULATOR => self.configure_game_emulator(),
+            GAME_ACTION_DELETE => self.delete_game(),
+            GAME_ACTION_FAVORITE => self.toggle_favorite(),
             _ => {}
         }
     }
@@ -404,6 +537,375 @@ impl Controller {
         self.select(keys[next].clone());
         self.focus_card(Some(0));
     }
+
+    pub(super) fn toggle_quick_menu(&self, family: Option<Family>) {
+        let running_external = matches!(
+            self.running.borrow().as_ref(),
+            Some(crate::play::RunningGame::External(_))
+        );
+        let actually_open = if running_external {
+            self.quick_menu_open.get()
+                && self
+                    .external_menu
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|e| e.window().is_visible())
+        } else {
+            self.quick_menu_open.get()
+        };
+        if actually_open {
+            self.close_quick_menu(true);
+        } else {
+            self.open_quick_menu(family);
+        }
+    }
+
+    fn guide_footer(family: Option<Family>) -> String {
+        let guide = translate(family.map_or("Guide", |f| crate::pad_labels::name(f, Button::Mode)));
+        format!("{guide} opens this menu")
+    }
+
+    fn open_quick_menu(&self, family: Option<Family>) {
+        self.quick_menu_open.set(true);
+        self.quick_menu_focus.set(0);
+        let running_external = matches!(
+            self.running.borrow().as_ref(),
+            Some(crate::play::RunningGame::External(_))
+        );
+        if running_external {
+            self.open_external_menu(family);
+            return;
+        }
+        self.refresh_quick_menu_with_family(family);
+        if let Some(ui) = self.ui() {
+            ui.set_quick_menu_open(true);
+        }
+    }
+
+    fn open_external_menu(&self, family: Option<Family>) {
+        self.close_external_menu();
+        let gen = self.external_menu_gen.get().wrapping_add(1);
+        self.external_menu_gen.set(gen);
+        let ext = match crate::ExternalMenuWindow::new() {
+            Ok(ext) => ext,
+            Err(e) => {
+                tracing::warn!("could not create external game menu window: {e}");
+                self.refresh_quick_menu_with_family(family);
+                if let Some(ui) = self.ui() {
+                    ui.set_quick_menu_open(true);
+                    let _ = ui.show();
+                }
+                return;
+            }
+        };
+        ext.on_dismiss(|| with_controller(|c| c.close_quick_menu(true)));
+        ext.on_activate(|i| with_controller(|c| c.activate_quick_menu(i)));
+        ext.on_nav_key(|k| with_controller(|c| c.nav_key_action(&k)));
+        ext.window().on_close_requested(move || {
+            with_controller(|c| {
+                if c.external_menu_gen.get() == gen {
+                    c.quick_menu_open.set(false);
+                    c.external_menu.borrow_mut().take();
+                }
+            });
+            slint::CloseRequestResponse::HideWindow
+        });
+        *self.external_menu.borrow_mut() = Some(ext);
+        self.refresh_quick_menu_with_family(family);
+        let show_result = self
+            .external_menu
+            .borrow()
+            .as_ref()
+            .map(slint::ComponentHandle::show);
+        if let Some(Err(e)) = show_result {
+            tracing::warn!("could not show external game menu window: {e}");
+            self.close_external_menu();
+            if let Some(ui) = self.ui() {
+                ui.set_quick_menu_open(true);
+                let _ = ui.show();
+            }
+            return;
+        }
+        // Apply AlwaysOnTop, centering, and focus once winit has actually mapped the window.
+        Timer::single_shot(Duration::from_millis(20), move || {
+            with_controller(|c| c.promote_external_menu(gen, 6));
+        });
+    }
+
+    fn promote_external_menu(&self, gen: u64, retries: u8) {
+        if self.external_menu_gen.get() != gen || !self.quick_menu_open.get() {
+            return;
+        }
+        let promoted = self
+            .external_menu
+            .borrow()
+            .as_ref()
+            .and_then(|ext| {
+                ext.window().with_winit_window(|w| {
+                    w.set_window_level(WindowLevel::AlwaysOnTop);
+                    if let Some(monitor) = w.current_monitor() {
+                        let pos = monitor.position();
+                        let msize = monitor.size();
+                        let wsize = w.outer_size();
+                        let x = pos.x + ((msize.width as i32 - wsize.width as i32) / 2).max(0);
+                        let y = pos.y + ((msize.height as i32 - wsize.height as i32) / 2).max(0);
+                        w.set_outer_position(PhysicalPosition::new(x, y));
+                    }
+                    w.focus_window();
+                    w.request_user_attention(Some(UserAttentionType::Critical));
+                })
+            })
+            .is_some();
+        if !promoted && retries > 0 {
+            Timer::single_shot(Duration::from_millis(40), move || {
+                with_controller(|c| c.promote_external_menu(gen, retries - 1));
+            });
+        }
+    }
+
+    pub(super) fn close_external_menu(&self) {
+        self.external_menu_gen
+            .set(self.external_menu_gen.get().wrapping_add(1));
+        if let Some(ext) = self.external_menu.borrow_mut().take() {
+            // Defer hide + drop to the next event loop turn on the UI thread so we never
+            // destroy a Slint/winit window synchronously from inside its own callback.
+            Timer::single_shot(Duration::ZERO, move || {
+                let _ = ext.hide();
+                drop(ext);
+            });
+        }
+    }
+
+    pub(super) fn close_quick_menu(&self, _resume_game: bool) {
+        self.quick_menu_open.set(false);
+        self.close_external_menu();
+        if let Some(ui) = self.ui() {
+            ui.set_quick_menu_open(false);
+        }
+    }
+
+    fn quick_menu_actions(&self) -> Vec<QuickAction> {
+        let running = self.running.borrow().is_some();
+        let screen = self.ui().map_or(SCREEN_LIBRARY, |ui| ui.get_screen());
+        let mut actions = Vec::with_capacity(7);
+        actions.push(QuickAction::Resume);
+        if running || screen != SCREEN_LIBRARY {
+            actions.push(QuickAction::Library);
+        }
+        actions.push(QuickAction::Settings);
+        actions.push(QuickAction::Consoles);
+        actions.push(QuickAction::ToggleConsoleMode);
+        if running {
+            actions.push(QuickAction::CloseGame);
+        }
+        actions.push(QuickAction::Quit);
+        actions
+    }
+
+    pub(super) fn refresh_quick_menu(&self) {
+        self.refresh_quick_menu_with_family(None);
+    }
+
+    fn refresh_quick_menu_with_family(&self, family: Option<Family>) {
+        let running = self.running.borrow().is_some();
+        let playing_title = self
+            .playing
+            .borrow()
+            .as_ref()
+            .map(|g| g.title.clone())
+            .unwrap_or_default();
+        let emu_name = self.external_emulator_name.borrow().clone();
+        let console_mode = self.prefs.get().console_mode;
+        let actions = self.quick_menu_actions();
+        let items: Vec<crate::QuickMenuItem> = actions
+            .iter()
+            .map(|action| match action {
+                QuickAction::Resume => crate::QuickMenuItem {
+                    label: if running {
+                        translate("Resume").into()
+                    } else {
+                        translate("Close menu").into()
+                    },
+                    shortcut: "Esc".into(),
+                    icon_kind: 0,
+                    divider_before: false,
+                    danger: false,
+                },
+                QuickAction::Library => crate::QuickMenuItem {
+                    label: translate("Back to RommFC menu").into(),
+                    shortcut: "".into(),
+                    icon_kind: 1,
+                    divider_before: true,
+                    danger: false,
+                },
+                QuickAction::Settings => crate::QuickMenuItem {
+                    label: translate("Settings…").into(),
+                    shortcut: "".into(),
+                    icon_kind: 2,
+                    divider_before: !running
+                        && self.ui().is_some_and(|u| u.get_screen() == SCREEN_LIBRARY),
+                    danger: false,
+                },
+                QuickAction::Consoles => crate::QuickMenuItem {
+                    label: translate("Console emulators…").into(),
+                    shortcut: "".into(),
+                    icon_kind: 3,
+                    divider_before: false,
+                    danger: false,
+                },
+                QuickAction::ToggleConsoleMode => crate::QuickMenuItem {
+                    label: if console_mode {
+                        translate("Exit full screen").into()
+                    } else {
+                        translate("Console mode").into()
+                    },
+                    shortcut: "F11".into(),
+                    icon_kind: if console_mode { 5 } else { 4 },
+                    divider_before: false,
+                    danger: false,
+                },
+                QuickAction::CloseGame => crate::QuickMenuItem {
+                    label: translate("Quit game").into(),
+                    shortcut: "".into(),
+                    icon_kind: 6,
+                    divider_before: true,
+                    danger: true,
+                },
+                QuickAction::Quit => crate::QuickMenuItem {
+                    label: translate("Quit RommFC").into(),
+                    shortcut: "".into(),
+                    icon_kind: 6,
+                    divider_before: !running,
+                    danger: true,
+                },
+            })
+            .collect();
+        let max = (items.len() as i32 - 1).max(0);
+        let focus = self.quick_menu_focus.get().clamp(0, max);
+        self.quick_menu_focus.set(focus);
+        let title = if running && !playing_title.is_empty() {
+            playing_title
+        } else {
+            translate("RommFC")
+        };
+        let status = if running {
+            if emu_name.is_empty() {
+                translate("Running")
+            } else {
+                format!("{emu_name} · {}", translate("Running"))
+            }
+        } else if console_mode {
+            translate("Console Mode")
+        } else {
+            translate("Desktop Mode")
+        };
+        let footer = Self::guide_footer(family);
+        let model = ModelRc::new(VecModel::from(items));
+        if let Some(ext) = self.external_menu.borrow().as_ref() {
+            ext.set_game_title(title.clone().into());
+            ext.set_status_label(status.clone().into());
+            ext.set_footer(footer.clone().into());
+            ext.set_items(model.clone());
+            ext.set_focus_index(focus);
+        }
+        if let Some(ui) = self.ui() {
+            ui.set_quick_menu_title(title.into());
+            ui.set_quick_menu_status(status.into());
+            ui.set_quick_menu_footer(footer.into());
+            ui.set_quick_menu_items(model);
+            ui.set_quick_menu_focus(focus);
+        }
+    }
+
+    fn step_quick_menu(&self, delta: i32) {
+        let count = self.quick_menu_actions().len() as i32;
+        if count <= 0 {
+            return;
+        }
+        let next = (self.quick_menu_focus.get() + delta).rem_euclid(count);
+        self.quick_menu_focus.set(next);
+        if let Some(ext) = self.external_menu.borrow().as_ref() {
+            ext.set_focus_index(next);
+        }
+        if let Some(ui) = self.ui() {
+            ui.set_quick_menu_focus(next);
+        }
+    }
+
+    fn close_running_game(&self) {
+        let is_external = matches!(
+            self.running.borrow().as_ref(),
+            Some(crate::play::RunningGame::External(_))
+        );
+        if is_external {
+            self.closing_external.set(true);
+        }
+        if let Some(running) = self.running.borrow().as_ref() {
+            running.close();
+        }
+    }
+
+    fn raise_main_window(&self) {
+        if let Some(ui) = self.ui() {
+            let _ = ui.show();
+            ui.window()
+                .with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+            if self.prefs.get().console_mode {
+                ui.window().set_fullscreen(true);
+            }
+        }
+    }
+
+    pub(super) fn activate_quick_menu(&self, index: i32) {
+        let actions = self.quick_menu_actions();
+        let Some(&action) = usize::try_from(index).ok().and_then(|i| actions.get(i)) else {
+            return;
+        };
+        match action {
+            QuickAction::Resume => self.close_quick_menu(true),
+            QuickAction::CloseGame => {
+                self.close_quick_menu(false);
+                self.close_running_game();
+                self.raise_main_window();
+            }
+            QuickAction::Library => {
+                self.close_quick_menu(false);
+                if self.running.borrow().is_some() {
+                    self.close_running_game();
+                }
+                self.back_to_library();
+                self.raise_main_window();
+            }
+            QuickAction::Settings => {
+                self.close_quick_menu(false);
+                self.open_settings();
+                self.raise_main_window();
+            }
+            QuickAction::Consoles => {
+                self.close_quick_menu(false);
+                self.open_console_settings("");
+                self.raise_main_window();
+            }
+            QuickAction::ToggleConsoleMode => {
+                self.close_quick_menu(false);
+                self.set_console_mode(!self.prefs.get().console_mode);
+                self.raise_main_window();
+            }
+            QuickAction::Quit => {
+                self.close_quick_menu(false);
+                if self.running.borrow().is_some() {
+                    self.close_running_game();
+                    if let Some(running) = self.running.borrow().as_ref() {
+                        running.wait_exit(Duration::from_millis(800));
+                    }
+                }
+                if self.may_quit() {
+                    self.save_session();
+                    let _ = slint::quit_event_loop();
+                }
+            }
+        }
+    }
 }
 
 /// LB moves to the tab on the left, which is the next one when tabs run right to left.
@@ -470,15 +972,20 @@ fn hints(
                     gettext_noop!("Console mode")
                 },
             ),
+            (vec![key(Button::Mode)], gettext_noop!("Quick menu")),
             (vec![key(Button::Start)], gettext_noop!("Settings")),
         ],
         SCREEN_GAME => [
+            Some((
+                vec![Badge::Text(gettext_noop!("D-pad"))],
+                gettext_noop!("Move / Scroll"),
+            )),
             Some((
                 vec![key(family.confirm())],
                 if needs_emulator {
                     gettext_noop!("Choose emulator")
                 } else {
-                    gettext_noop!("Play or download")
+                    gettext_noop!("Select")
                 },
             )),
             Some((vec![key(Button::North)], gettext_noop!("Favorite"))),
@@ -487,6 +994,7 @@ fn hints(
                 Menu::Versions => (shoulders.clone(), gettext_noop!("Change version")),
                 Menu::Files => (shoulders.clone(), gettext_noop!("Change file")),
             }),
+            Some((vec![key(Button::Mode)], gettext_noop!("Quick menu"))),
             Some((vec![key(family.back())], gettext_noop!("Back"))),
         ]
         .into_iter()
@@ -503,6 +1011,15 @@ fn hints(
         ],
         _ => Vec::new(),
     }
+}
+
+fn step_action_in_list(actions: &[i32], current: i32, delta: i32) -> Option<i32> {
+    if actions.is_empty() {
+        return None;
+    }
+    let pos = actions.iter().position(|&a| a == current).unwrap_or(0) as i32;
+    let next = (pos + delta).clamp(0, actions.len() as i32 - 1) as usize;
+    Some(actions[next])
 }
 
 fn pad_key(badge: Badge) -> crate::PadKey {
@@ -533,17 +1050,17 @@ mod tests {
         );
         assert_eq!(library[3], (vec![Badge::Text("X")], "Surprise me"));
         assert_eq!(library[4].1, "Console mode");
+        assert_eq!(library[5].1, "Quick menu");
         let console_library = hints(SCREEN_LIBRARY, Family::Xbox, None, true, false);
         assert_eq!(console_library[4].1, "Desktop mode");
         let game = hints(SCREEN_GAME, Family::Ps5, None, false, false);
-        assert_eq!(
-            game[0],
-            (vec![Badge::Shape(Shape::Cross)], "Play or download")
-        );
-        assert_eq!(game[3], (vec![Badge::Shape(Shape::Circle)], "Back"));
-        assert_eq!(game.len(), 4);
+        assert_eq!(game[0], (vec![Badge::Text("D-pad")], "Move / Scroll"));
+        assert_eq!(game[1], (vec![Badge::Shape(Shape::Cross)], "Select"));
+        assert_eq!(game[4].1, "Quick menu");
+        assert_eq!(game[5], (vec![Badge::Shape(Shape::Circle)], "Back"));
+        assert_eq!(game.len(), 6);
         let unconfigured = hints(SCREEN_GAME, Family::Xbox, None, false, true);
-        assert_eq!(unconfigured[0].1, "Choose emulator");
+        assert_eq!(unconfigured[1].1, "Choose emulator");
         let versioned = hints(
             SCREEN_GAME,
             Family::Xbox,
@@ -552,14 +1069,47 @@ mod tests {
             false,
         );
         assert_eq!(
-            versioned[3],
+            versioned[4],
             (vec![Badge::Text("LB"), Badge::Text("RB")], "Change version")
         );
-        assert_eq!(versioned[4], (vec![Badge::Text("B")], "Back"));
+        assert_eq!(versioned[6], (vec![Badge::Text("B")], "Back"));
         let files = hints(SCREEN_GAME, Family::Xbox, Some(Menu::Files), false, false);
-        assert_eq!(files[3].1, "Change file");
+        assert_eq!(files[4].1, "Change file");
         let settings = hints(SCREEN_SETTINGS, Family::Nintendo, None, false, false);
         assert_eq!(settings[3], (vec![Badge::Text("B")], "Back"));
+    }
+
+    #[test]
+    fn game_action_cursor_steps_within_available_actions() {
+        let actions = [
+            GAME_ACTION_PRIMARY,
+            GAME_ACTION_EMULATOR,
+            GAME_ACTION_DELETE,
+            GAME_ACTION_FAVORITE,
+        ];
+        assert_eq!(
+            step_action_in_list(&actions, GAME_ACTION_PRIMARY, 1),
+            Some(GAME_ACTION_EMULATOR)
+        );
+        assert_eq!(
+            step_action_in_list(&actions, GAME_ACTION_PRIMARY, -1),
+            Some(GAME_ACTION_PRIMARY)
+        );
+        assert_eq!(
+            step_action_in_list(&actions, GAME_ACTION_FAVORITE, 1),
+            Some(GAME_ACTION_FAVORITE)
+        );
+        // Skipping unavailable actions (e.g. Delete hidden when not downloaded)
+        let without_delete = [
+            GAME_ACTION_PRIMARY,
+            GAME_ACTION_EMULATOR,
+            GAME_ACTION_FAVORITE,
+        ];
+        assert_eq!(
+            step_action_in_list(&without_delete, GAME_ACTION_EMULATOR, 1),
+            Some(GAME_ACTION_FAVORITE)
+        );
+        assert_eq!(step_action_in_list(&[], 0, 1), None);
     }
 
     #[test]

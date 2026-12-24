@@ -243,6 +243,7 @@ impl Controller {
             versions: Vec::new(),
             playthroughs: None,
         });
+        self.game_focus.set(0);
         self.refresh_game_page(true);
         if let Some(ui) = self.ui() {
             ui.set_game_status("".into());
@@ -571,6 +572,7 @@ impl Controller {
         } else if self.offline.get() && downloaded_path(&detail).is_none() {
             ui.set_game_status(tr!("Connect to your server to download this game.").into());
         }
+        self.clamp_game_focus();
     }
 
     fn load_game_cover(&self, detail: &GameDetail) {
@@ -1168,6 +1170,7 @@ impl Controller {
         match crate::custom_emulators::launch(emu, rom, fullscreen, on_exit) {
             Ok(running) => {
                 *self.running.borrow_mut() = Some(play::RunningGame::External(running));
+                *self.external_emulator_name.borrow_mut() = name;
                 self.game_status(detail.id, String::new());
                 self.record_play(detail.id);
                 *self.playing.borrow_mut() = Some(detail);
@@ -1364,8 +1367,9 @@ impl Controller {
     }
 
     fn external_closed(&self, id: i64, name: &str, code: Option<i32>, log: Vec<String>) {
+        let intentional = self.closing_external.replace(false);
         self.game_closed(None, None, false);
-        if code != Some(0) {
+        if !intentional && code != Some(0) {
             let detail = log.last().cloned().unwrap_or_default();
             tracing::warn!("{name} exited with {code:?}:\n{}", log.join("\n"));
             self.game_status(
@@ -1987,10 +1991,15 @@ impl Controller {
                 self.game_status(id, notice);
             }
         }
+        self.external_emulator_name.borrow_mut().clear();
+        self.close_external_menu();
         if self.prefs.get().console_mode {
             if let Some(ui) = self.ui() {
                 ui.window().set_fullscreen(true);
             }
+        }
+        if self.quick_menu_open.get() {
+            self.refresh_quick_menu();
         }
         self.retry_after_close();
     }
