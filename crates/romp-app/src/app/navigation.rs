@@ -1,4 +1,4 @@
-use super::{with_controller, Controller, SCREEN_GAME, SCREEN_LIBRARY, SCREEN_SETTINGS};
+use super::{on_ui, with_controller, Controller, SCREEN_GAME, SCREEN_LIBRARY, SCREEN_SETTINGS};
 use crate::gamepads::Button;
 use crate::gettext_noop;
 use crate::i18n::translate;
@@ -6,8 +6,6 @@ use crate::input::{A, B, DOWN, L, LEFT, R, RIGHT, SELECT, START, UP, X, Y};
 use crate::mapping::BUTTONS;
 use crate::navigation::{move_in_grid, Dir};
 use crate::pad_labels::{badge, Badge, Family};
-use slint::winit_030::winit::dpi::PhysicalPosition;
-use slint::winit_030::winit::window::{UserAttentionType, WindowLevel};
 use slint::winit_030::WinitWindowAccessor;
 use slint::ComponentHandle;
 use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
@@ -67,7 +65,7 @@ impl Controller {
             (inputs, family)
         };
         let combo = inputs.iter().any(|p| p.opens_menu);
-        let combo_pressed = combo && !self.menu_combo.replace(combo);
+        let combo_pressed = rising_edge(&self.menu_combo, combo);
 
         if combo_pressed {
             let remap_open = self.ui().is_some_and(|ui| ui.get_remap_open());
@@ -177,7 +175,13 @@ impl Controller {
             match button {
                 UP => self.step_quick_menu(-1),
                 DOWN => self.step_quick_menu(1),
-                A => self.activate_quick_menu(self.quick_menu_focus.get()),
+                A => {
+                    if let Some(handle) = self.external_menu.borrow_mut().as_mut() {
+                        handle.send("activate");
+                    } else {
+                        self.activate_quick_menu(self.quick_menu_focus.get());
+                    }
+                }
                 B | START => self.close_quick_menu(true),
                 _ => {}
             }
@@ -539,21 +543,7 @@ impl Controller {
     }
 
     pub(super) fn toggle_quick_menu(&self, family: Option<Family>) {
-        let running_external = matches!(
-            self.running.borrow().as_ref(),
-            Some(crate::play::RunningGame::External(_))
-        );
-        let actually_open = if running_external {
-            self.quick_menu_open.get()
-                && self
-                    .external_menu
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|e| e.window().is_visible())
-        } else {
-            self.quick_menu_open.get()
-        };
-        if actually_open {
+        if self.quick_menu_open.get() {
             self.close_quick_menu(true);
         } else {
             self.open_quick_menu(family);
@@ -586,101 +576,84 @@ impl Controller {
         self.close_external_menu();
         let gen = self.external_menu_gen.get().wrapping_add(1);
         self.external_menu_gen.set(gen);
-        let ext = match crate::ExternalMenuWindow::new() {
-            Ok(ext) => ext,
+
+        // Freeze the external emulator's process group so controller navigation
+        // in the overlay cannot bleed through into the running game.
+        if let Some(running) = self.running.borrow().as_ref() {
+            running.pause();
+        }
+
+        let (title, status, footer, specs, focus) = self.build_quick_menu_data(family, true);
+        let prefs = self.prefs.get();
+        let fullscreen_backdrop = std::env::var_os("WAYLAND_DISPLAY").is_some()
+            && (prefs.launches_fullscreen()
+                || self.ui().is_some_and(|u| u.window().is_fullscreen()));
+        let init = crate::external_menu::MenuInit {
+            title,
+            status,
+            footer,
+            items: specs,
+            focus,
+            appearance: prefs.appearance,
+            ui_scale: prefs.scale_factor(),
+            rtl: crate::i18n::rtl(),
+            fullscreen_backdrop,
+        };
+
+        tracing::info!(
+            gen,
+            fullscreen_backdrop,
+            "opening external emulator menu overlay"
+        );
+        match crate::external_menu::Handle::spawn(&init, move |choice| {
+            on_ui(move |c| c.external_menu_finished(gen, choice));
+        }) {
+            Ok(handle) => {
+                *self.external_menu.borrow_mut() = Some(handle);
+            }
             Err(e) => {
-                tracing::warn!("could not create external game menu window: {e}");
+                tracing::warn!("could not spawn external game menu overlay: {e}");
                 self.refresh_quick_menu_with_family(family);
                 if let Some(ui) = self.ui() {
                     ui.set_quick_menu_open(true);
                     let _ = ui.show();
                 }
-                return;
             }
-        };
-        ext.on_dismiss(|| with_controller(|c| c.close_quick_menu(true)));
-        ext.on_activate(|i| with_controller(|c| c.activate_quick_menu(i)));
-        ext.on_nav_key(|k| with_controller(|c| c.nav_key_action(&k)));
-        ext.window().on_close_requested(move || {
-            with_controller(|c| {
-                if c.external_menu_gen.get() == gen {
-                    c.quick_menu_open.set(false);
-                    c.external_menu.borrow_mut().take();
-                }
-            });
-            slint::CloseRequestResponse::HideWindow
-        });
-        *self.external_menu.borrow_mut() = Some(ext);
-        self.refresh_quick_menu_with_family(family);
-        let show_result = self
-            .external_menu
-            .borrow()
-            .as_ref()
-            .map(slint::ComponentHandle::show);
-        if let Some(Err(e)) = show_result {
-            tracing::warn!("could not show external game menu window: {e}");
-            self.close_external_menu();
-            if let Some(ui) = self.ui() {
-                ui.set_quick_menu_open(true);
-                let _ = ui.show();
-            }
-            return;
         }
-        // Apply AlwaysOnTop, centering, and focus once winit has actually mapped the window.
-        Timer::single_shot(Duration::from_millis(20), move || {
-            with_controller(|c| c.promote_external_menu(gen, 6));
-        });
     }
 
-    fn promote_external_menu(&self, gen: u64, retries: u8) {
-        if self.external_menu_gen.get() != gen || !self.quick_menu_open.get() {
+    fn external_menu_finished(&self, gen: u64, choice: Option<i32>) {
+        if self.external_menu_gen.get() != gen {
             return;
         }
-        let promoted = self
-            .external_menu
-            .borrow()
-            .as_ref()
-            .and_then(|ext| {
-                ext.window().with_winit_window(|w| {
-                    w.set_window_level(WindowLevel::AlwaysOnTop);
-                    if let Some(monitor) = w.current_monitor() {
-                        let pos = monitor.position();
-                        let msize = monitor.size();
-                        let wsize = w.outer_size();
-                        let x = pos.x + ((msize.width as i32 - wsize.width as i32) / 2).max(0);
-                        let y = pos.y + ((msize.height as i32 - wsize.height as i32) / 2).max(0);
-                        w.set_outer_position(PhysicalPosition::new(x, y));
-                    }
-                    w.focus_window();
-                    w.request_user_attention(Some(UserAttentionType::Critical));
-                })
-            })
-            .is_some();
-        if !promoted && retries > 0 {
-            Timer::single_shot(Duration::from_millis(40), move || {
-                with_controller(|c| c.promote_external_menu(gen, retries - 1));
-            });
+        self.external_menu.borrow_mut().take();
+        self.quick_menu_open.set(false);
+        tracing::info!(gen, ?choice, "external emulator menu overlay closed");
+        if let Some(index) = choice {
+            self.activate_quick_menu(index);
+        } else if let Some(running) = self.running.borrow().as_ref() {
+            running.resume();
         }
     }
 
     pub(super) fn close_external_menu(&self) {
         self.external_menu_gen
             .set(self.external_menu_gen.get().wrapping_add(1));
-        if let Some(ext) = self.external_menu.borrow_mut().take() {
-            // Defer hide + drop to the next event loop turn on the UI thread so we never
-            // destroy a Slint/winit window synchronously from inside its own callback.
-            Timer::single_shot(Duration::ZERO, move || {
-                let _ = ext.hide();
-                drop(ext);
-            });
+        if let Some(mut handle) = self.external_menu.borrow_mut().take() {
+            handle.dismiss();
         }
     }
 
-    pub(super) fn close_quick_menu(&self, _resume_game: bool) {
+    pub(super) fn close_quick_menu(&self, resume_game: bool) {
         self.quick_menu_open.set(false);
         self.close_external_menu();
         if let Some(ui) = self.ui() {
             ui.set_quick_menu_open(false);
+        }
+        if resume_game {
+            if let Some(running) = self.running.borrow().as_ref() {
+                running.resume();
+            }
         }
     }
 
@@ -702,11 +675,17 @@ impl Controller {
         actions
     }
 
-    pub(super) fn refresh_quick_menu(&self) {
-        self.refresh_quick_menu_with_family(None);
-    }
-
-    fn refresh_quick_menu_with_family(&self, family: Option<Family>) {
+    fn build_quick_menu_data(
+        &self,
+        family: Option<Family>,
+        paused_external: bool,
+    ) -> (
+        String,
+        String,
+        String,
+        Vec<crate::external_menu::MenuItemSpec>,
+        i32,
+    ) {
         let running = self.running.borrow().is_some();
         let playing_title = self
             .playing
@@ -717,70 +696,70 @@ impl Controller {
         let emu_name = self.external_emulator_name.borrow().clone();
         let console_mode = self.prefs.get().console_mode;
         let actions = self.quick_menu_actions();
-        let items: Vec<crate::QuickMenuItem> = actions
+        let specs: Vec<crate::external_menu::MenuItemSpec> = actions
             .iter()
             .map(|action| match action {
-                QuickAction::Resume => crate::QuickMenuItem {
+                QuickAction::Resume => crate::external_menu::MenuItemSpec {
                     label: if running {
-                        translate("Resume").into()
+                        translate("Resume")
                     } else {
-                        translate("Close menu").into()
+                        translate("Close menu")
                     },
                     shortcut: "Esc".into(),
                     icon_kind: 0,
                     divider_before: false,
                     danger: false,
                 },
-                QuickAction::Library => crate::QuickMenuItem {
-                    label: translate("Back to RommFC menu").into(),
-                    shortcut: "".into(),
+                QuickAction::Library => crate::external_menu::MenuItemSpec {
+                    label: translate("Back to RommFC menu"),
+                    shortcut: String::new(),
                     icon_kind: 1,
                     divider_before: true,
                     danger: false,
                 },
-                QuickAction::Settings => crate::QuickMenuItem {
-                    label: translate("Settings…").into(),
-                    shortcut: "".into(),
+                QuickAction::Settings => crate::external_menu::MenuItemSpec {
+                    label: translate("Settings…"),
+                    shortcut: String::new(),
                     icon_kind: 2,
                     divider_before: !running
                         && self.ui().is_some_and(|u| u.get_screen() == SCREEN_LIBRARY),
                     danger: false,
                 },
-                QuickAction::Consoles => crate::QuickMenuItem {
-                    label: translate("Console emulators…").into(),
-                    shortcut: "".into(),
+                QuickAction::Consoles => crate::external_menu::MenuItemSpec {
+                    label: translate("Console emulators…"),
+                    shortcut: String::new(),
                     icon_kind: 3,
                     divider_before: false,
                     danger: false,
                 },
-                QuickAction::ToggleConsoleMode => crate::QuickMenuItem {
+                QuickAction::ToggleConsoleMode => crate::external_menu::MenuItemSpec {
                     label: if console_mode {
-                        translate("Exit full screen").into()
+                        translate("Switch to Desktop mode")
                     } else {
-                        translate("Console mode").into()
+                        translate("Switch to Console mode")
                     },
                     shortcut: "F11".into(),
                     icon_kind: if console_mode { 5 } else { 4 },
                     divider_before: false,
                     danger: false,
                 },
-                QuickAction::CloseGame => crate::QuickMenuItem {
-                    label: translate("Quit game").into(),
-                    shortcut: "".into(),
+                QuickAction::CloseGame => crate::external_menu::MenuItemSpec {
+                    label: translate("Quit game"),
+                    shortcut: String::new(),
                     icon_kind: 6,
                     divider_before: true,
                     danger: true,
                 },
-                QuickAction::Quit => crate::QuickMenuItem {
-                    label: translate("Quit RommFC").into(),
-                    shortcut: "".into(),
+                QuickAction::Quit => crate::external_menu::MenuItemSpec {
+                    label: translate("Quit RommFC"),
+                    shortcut: String::new(),
                     icon_kind: 6,
                     divider_before: !running,
                     danger: true,
                 },
             })
             .collect();
-        let max = (items.len() as i32 - 1).max(0);
+        let max = (specs.len() as i32 - 1).max(0);
         let focus = self.quick_menu_focus.get().clamp(0, max);
         self.quick_menu_focus.set(focus);
         let title = if running && !playing_title.is_empty() {
@@ -788,11 +767,16 @@ impl Controller {
         } else {
             translate("RommFC")
         };
+        let state_word = if paused_external {
+            translate("Paused")
+        } else {
+            translate("Running")
+        };
         let status = if running {
             if emu_name.is_empty() {
-                translate("Running")
+                state_word
             } else {
-                format!("{emu_name} · {}", translate("Running"))
+                format!("{emu_name} · {state_word}")
             }
         } else if console_mode {
             translate("Console Mode")
@@ -800,14 +784,26 @@ impl Controller {
             translate("Desktop Mode")
         };
         let footer = Self::guide_footer(family);
+        (title, status, footer, specs, focus)
+    }
+
+    pub(super) fn refresh_quick_menu(&self) {
+        self.refresh_quick_menu_with_family(None);
+    }
+
+    fn refresh_quick_menu_with_family(&self, family: Option<Family>) {
+        let (title, status, footer, specs, focus) = self.build_quick_menu_data(family, false);
+        let items: Vec<crate::QuickMenuItem> = specs
+            .into_iter()
+            .map(|s| crate::QuickMenuItem {
+                label: s.label.into(),
+                shortcut: s.shortcut.into(),
+                icon_kind: s.icon_kind,
+                divider_before: s.divider_before,
+                danger: s.danger,
+            })
+            .collect();
         let model = ModelRc::new(VecModel::from(items));
-        if let Some(ext) = self.external_menu.borrow().as_ref() {
-            ext.set_game_title(title.clone().into());
-            ext.set_status_label(status.clone().into());
-            ext.set_footer(footer.clone().into());
-            ext.set_items(model.clone());
-            ext.set_focus_index(focus);
-        }
         if let Some(ui) = self.ui() {
             ui.set_quick_menu_title(title.into());
             ui.set_quick_menu_status(status.into());
@@ -824,8 +820,8 @@ impl Controller {
         }
         let next = (self.quick_menu_focus.get() + delta).rem_euclid(count);
         self.quick_menu_focus.set(next);
-        if let Some(ext) = self.external_menu.borrow().as_ref() {
-            ext.set_focus_index(next);
+        if let Some(handle) = self.external_menu.borrow_mut().as_mut() {
+            handle.send(if delta < 0 { "up" } else { "down" });
         }
         if let Some(ui) = self.ui() {
             ui.set_quick_menu_focus(next);
@@ -877,17 +873,17 @@ impl Controller {
                 self.raise_main_window();
             }
             QuickAction::Settings => {
-                self.close_quick_menu(false);
+                self.close_quick_menu(true);
                 self.open_settings();
                 self.raise_main_window();
             }
             QuickAction::Consoles => {
-                self.close_quick_menu(false);
+                self.close_quick_menu(true);
                 self.open_console_settings("");
                 self.raise_main_window();
             }
             QuickAction::ToggleConsoleMode => {
-                self.close_quick_menu(false);
+                self.close_quick_menu(true);
                 self.set_console_mode(!self.prefs.get().console_mode);
                 self.raise_main_window();
             }
@@ -1022,6 +1018,11 @@ fn step_action_in_list(actions: &[i32], current: i32, delta: i32) -> Option<i32>
     Some(actions[next])
 }
 
+fn rising_edge(held: &std::cell::Cell<bool>, down: bool) -> bool {
+    let was_down = held.replace(down);
+    down && !was_down
+}
+
 fn pad_key(badge: Badge) -> crate::PadKey {
     match badge {
         Badge::Text(text) => crate::PadKey {
@@ -1039,6 +1040,18 @@ fn pad_key(badge: Badge) -> crate::PadKey {
 mod tests {
     use super::*;
     use crate::pad_labels::Shape;
+
+    #[test]
+    fn menu_combo_retriggers_after_release() {
+        let held = std::cell::Cell::new(false);
+        assert!(!rising_edge(&held, false));
+        assert!(rising_edge(&held, true));
+        assert!(!rising_edge(&held, true));
+        assert!(!rising_edge(&held, false));
+        assert!(rising_edge(&held, true));
+        assert!(!rising_edge(&held, false));
+        assert!(rising_edge(&held, true));
+    }
 
     #[test]
     fn hints_name_the_buttons_of_the_controller_in_use() {

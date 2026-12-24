@@ -60,10 +60,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            os: macos-latest
-          - name: Windows
-            os: windows-latest
           - name: Linux
             os: ubuntu-latest
     steps:

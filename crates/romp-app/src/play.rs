@@ -130,6 +130,18 @@ impl RunningGame {
         }
     }
 
+    pub fn pause(&self) {
+        if let Self::External(running) = self {
+            running.pause();
+        }
+    }
+
+    pub fn resume(&self) {
+        if let Self::External(running) = self {
+            running.resume();
+        }
+    }
+
     pub fn close(&self) {
         match self {
             Self::Core(core) => (core.game.finish)(),

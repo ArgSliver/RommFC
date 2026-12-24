@@ -327,6 +327,8 @@ pub fn extract<R: Read + Seek>(reader: R, name: &str, dir: &Path) -> Result<(), 
 
 pub struct Running {
     child: Arc<Mutex<std::process::Child>>,
+    #[cfg(unix)]
+    paused: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Running {
@@ -341,8 +343,63 @@ impl Running {
         false
     }
 
+    /// Freezes the external emulator process group (SIGSTOP) so controller input
+    /// cannot bleed through to the game while the in-game overlay menu is open.
+    pub fn pause(&self) {
+        #[cfg(unix)]
+        {
+            use std::sync::atomic::Ordering;
+            let pid = {
+                let mut guard = self.child.lock().unwrap();
+                match guard.try_wait() {
+                    Ok(None) => Some(guard.id()),
+                    _ => None,
+                }
+            };
+            let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) else {
+                return;
+            };
+            if !self.paused.swap(true, Ordering::SeqCst) {
+                // SAFETY: Sending SIGSTOP to the live child's own process group (created with process_group(0)).
+                unsafe {
+                    if libc::kill(-pid, libc::SIGSTOP) != 0 {
+                        libc::kill(pid, libc::SIGSTOP);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Resumes a previously paused external emulator process group (SIGCONT).
+    pub fn resume(&self) {
+        #[cfg(unix)]
+        {
+            use std::sync::atomic::Ordering;
+            if !self.paused.swap(false, Ordering::SeqCst) {
+                return;
+            }
+            let pid = {
+                let mut guard = self.child.lock().unwrap();
+                match guard.try_wait() {
+                    Ok(None) => Some(guard.id()),
+                    _ => None,
+                }
+            };
+            if let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) {
+                // SAFETY: Sending SIGCONT to the live child's own process group.
+                unsafe {
+                    if libc::kill(-pid, libc::SIGCONT) != 0 {
+                        libc::kill(pid, libc::SIGCONT);
+                    }
+                }
+            }
+        }
+    }
+
     /// Asks the external emulator process to exit cleanly, then force-kills if it ignores SIGTERM.
     pub fn terminate(&self) {
+        // A SIGSTOP'd process cannot handle SIGTERM until resumed.
+        self.resume();
         let child = self.child.clone();
         #[cfg(unix)]
         {
@@ -354,10 +411,13 @@ impl Running {
                 }
             };
             if let Some(pid) = pid {
-                if let Ok(pid) = i32::try_from(pid) {
-                    // SAFETY: Sending SIGTERM to a live child PID owned by this process.
+                let pgid = i32::try_from(pid).ok();
+                if let Some(pgid) = pgid {
+                    // SAFETY: Sending SIGTERM to a live child process group owned by this process.
                     unsafe {
-                        libc::kill(pid, libc::SIGTERM);
+                        if libc::kill(-pgid, libc::SIGTERM) != 0 {
+                            libc::kill(pgid, libc::SIGTERM);
+                        }
                     }
                 }
                 std::thread::spawn(move || {
@@ -368,6 +428,12 @@ impl Running {
                         }
                         std::thread::sleep(Duration::from_millis(50));
                     }
+                    if let Some(pgid) = pgid {
+                        // SAFETY: Force-killing the timed-out child process group.
+                        unsafe {
+                            let _ = libc::kill(-pgid, libc::SIGKILL);
+                        }
+                    }
                     let _ = child.lock().unwrap().kill();
                 });
             }
@@ -376,6 +442,12 @@ impl Running {
         {
             let _ = child.lock().unwrap().kill();
         }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.resume();
     }
 }
 
@@ -399,6 +471,11 @@ pub fn launch_named(
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     let mut child = command.spawn()?;
     let stderr = child.stderr.take().expect("stderr is piped");
     let child = Arc::new(Mutex::new(child));
@@ -425,7 +502,11 @@ pub fn launch_named(
         };
         on_exit(code, tail.into());
     });
-    Ok(Running { child })
+    Ok(Running {
+        child,
+        #[cfg(unix)]
+        paused: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    })
 }
 
 #[cfg(test)]
@@ -686,5 +767,32 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o111, 0o111);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pause_resume_and_terminate_work_on_running_process_group() {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 30"]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let running = launch_named(cmd, "sleep".into(), move |code, _| {
+            let _ = tx.send(code);
+        })
+        .unwrap();
+
+        // Pause then resume, then pause again and terminate directly while paused:
+        // terminate() must send SIGCONT before SIGTERM so the child exits promptly.
+        running.pause();
+        std::thread::sleep(Duration::from_millis(40));
+        running.resume();
+        std::thread::sleep(Duration::from_millis(20));
+        running.pause();
+        std::thread::sleep(Duration::from_millis(40));
+        running.terminate();
+        assert!(
+            running.wait_exit(Duration::from_secs(3)),
+            "paused external process must exit after terminate()"
+        );
+        let _ = rx.recv_timeout(Duration::from_secs(2)).unwrap();
     }
 }

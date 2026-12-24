@@ -12,7 +12,9 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 #: crates/romp-app/ui/app.slint
-msgid "Play your RomM library, each game in its own sandboxed emulator."
+msgid ""
+"RomM Fullscreen/Controller — Linux console launcher with bring-your-own "
+"emulators, forked from RomP."
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
@@ -230,6 +232,46 @@ msgid "Settings"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
+msgid "Previous console or list (LB)"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Next console or list (RB)"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Controller"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Only downloaded games are available offline"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Show all games"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Show only downloaded games"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Surprise me"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Settings (Start)"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Switch to Desktop mode (F11)"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Quit RomP"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
 msgid "Clear filters"
 msgstr ""
 
@@ -270,19 +312,11 @@ msgid "Recently played games are always sorted by last played"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
-msgid "Only downloaded games are available offline"
-msgstr ""
-
-#: crates/romp-app/ui/app.slint
-msgid "Show all games"
-msgstr ""
-
-#: crates/romp-app/ui/app.slint
-msgid "Show only downloaded games"
-msgstr ""
-
-#: crates/romp-app/ui/app.slint
 msgid "Surprise me: open a random game from this list"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Switch to Console mode (F11)"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
@@ -358,6 +392,14 @@ msgstr ""
 
 #: crates/romp-app/ui/app.slint
 msgid "No notifications"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Choose emulator…"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Emulator…"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
@@ -497,6 +539,24 @@ msgid "How games behave on this computer."
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
+msgid "Interface mode"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid ""
+"Console mode opens RomP full screen with larger cards, full controller "
+"navigation, and launches games in full screen. Press F11 to switch anytime."
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Desktop"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Console"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
 msgid "Pause when the game window isn't focused"
 msgstr ""
 
@@ -518,7 +578,8 @@ msgid "Start games in full screen"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
-msgid "Press F11 in a game to switch at any time."
+msgid ""
+"Press F11 in a game to switch at any time. Always enabled in Console mode."
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
@@ -813,25 +874,72 @@ msgid "Choose folder…"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
+#: crates/romp-app/ui/app.slint
 msgid "Clear"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
 msgid ""
-"Settings for each console's emulator. Changes apply the next time you start "
-"a game."
+"Choose an emulator and settings for each console. Bring your own emulator "
+"for Nintendo Switch or any other RomM console."
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
-msgid "None of the emulators on this computer has settings yet."
+msgid "Search consoles (e.g. Switch, PS2, Wii…)"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
-msgid "PICO-8"
+msgid "My library"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "All RomM consoles"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
 msgid "Emulator"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Program"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Path to an executable or AppImage, or a command like flatpak run …"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Choose program…"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Choose…"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Launch arguments"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid ""
+"Use {{rom}} where the game file path goes. Auto-filled for known emulators."
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Fullscreen flag"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid ""
+"Added automatically in Console mode or when Start games in full screen is on."
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "No consoles match your search."
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "PICO-8 (built-in integration)"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
@@ -857,10 +965,6 @@ msgstr ""
 
 #: crates/romp-app/ui/app.slint
 msgid "Where PICO-8 is"
-msgstr ""
-
-#: crates/romp-app/ui/app.slint
-msgid "Choose program…"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint
@@ -1009,6 +1113,18 @@ msgstr ""
 
 #: crates/romp-app/ui/app.slint
 msgid "Refresh"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Switch to Desktop mode"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Switch to Console mode"
+msgstr ""
+
+#: crates/romp-app/ui/app.slint
+msgid "Quick Menu"
 msgstr ""
 
 #: crates/romp-app/ui/app.slint

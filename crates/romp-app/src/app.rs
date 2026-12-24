@@ -161,7 +161,7 @@ struct Controller {
     quick_menu_focus: Cell<i32>,
     menu_combo: Cell<bool>,
     closing_external: Cell<bool>,
-    external_menu: RefCell<Option<crate::ExternalMenuWindow>>,
+    external_menu: RefCell<Option<crate::external_menu::Handle>>,
     external_menu_gen: Cell<u64>,
     external_emulator_name: RefCell<String>,
     downloaded_choice: Cell<bool>,
@@ -1705,11 +1705,12 @@ mod ui_tests {
         ui.set_quick_menu_open(false);
         render_frame(&win, &mut buf, 1280);
 
-        // 5. Floating always-on-top ExternalMenuWindow open → hide → reopen cycle.
-        for _ in 0..2 {
+        // 5. Floating always-on-top ExternalMenuWindow (compact + fullscreen scrim backdrop).
+        for backdrop in [false, true] {
             let ext = crate::ExternalMenuWindow::new().expect("ExternalMenuWindow::new");
+            ext.set_backdrop(backdrop);
             ext.set_game_title("The Legend of Zelda: Tears of the Kingdom".into());
-            ext.set_status_label("Eden · Running".into());
+            ext.set_status_label("Eden · Paused".into());
             ext.set_footer("Guide opens this menu".into());
             ext.set_items(menu_items.clone());
             ext.set_focus_index(0);

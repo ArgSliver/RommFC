@@ -1158,7 +1158,8 @@ impl Controller {
         rom: &Path,
         emu: &crate::custom_emulators::CustomEmulator,
     ) {
-        let fullscreen = self.prefs.get().launches_fullscreen();
+        let fullscreen = self.prefs.get().launches_fullscreen()
+            || self.ui().is_some_and(|u| u.window().is_fullscreen());
         let id = detail.id;
         let name = emu.display_name();
         let exit_name = name.clone();

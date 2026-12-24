@@ -421,6 +421,7 @@ pub enum ProgramStatus {
     Empty,
     Ready(ResolvedProgram),
     NotFound,
+    #[cfg_attr(not(unix), allow(dead_code))]
     NotExecutable(PathBuf),
 }
 
@@ -627,11 +628,15 @@ pub fn launch(
 ) -> Result<Running, String> {
     let command = build_command(emulator, rom, fullscreen)?;
     let label = emulator.display_name();
+    let argv: Vec<String> = command
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     tracing::info!(
         emulator = %label,
-        program = %emulator.program,
+        program = %command.get_program().to_string_lossy(),
+        args = ?argv,
         fullscreen,
-        rom = %rom.display(),
         "launching custom emulator"
     );
     crate::external::launch_named(command, label, on_exit).map_err(|e| {

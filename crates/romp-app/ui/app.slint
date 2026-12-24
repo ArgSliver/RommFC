@@ -4312,10 +4312,11 @@ export component ExternalMenuWindow inherits Window {
     icon: @image-url("icons/app-icon.png");
     always-on-top: true;
     no-frame: true;
-    background: Theme.surface-raised;
+    background: root.backdrop ? Theme.scrim : Theme.surface-raised;
     preferred-width: 360px;
     preferred-height: card.preferred-height;
 
+    in property <bool> backdrop: false;
     in property <string> game-title;
     in property <string> status-label;
     in property <string> footer;
@@ -4325,6 +4326,9 @@ export component ExternalMenuWindow inherits Window {
     callback dismiss();
     callback nav-key(string);
 
+    if root.backdrop: TouchArea {
+        clicked => { root.dismiss(); }
+    }
     FocusScope {
         init => { self.focus(); }
         key-pressed(event) => {
@@ -4341,6 +4345,8 @@ export component ExternalMenuWindow inherits Window {
             return reject;
         }
         card := QuickMenuCard {
+            x: root.backdrop ? (parent.width - self.width) / 2 : 0px;
+            y: root.backdrop ? (parent.height - self.height) / 2 : 0px;
             title: root.game-title;
             status-label: root.status-label;
             running: true;

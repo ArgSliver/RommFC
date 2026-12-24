@@ -20,6 +20,7 @@ mod details;
 mod dock;
 mod download;
 mod external;
+mod external_menu;
 mod fetch;
 mod gamepads;
 mod grid;
@@ -95,6 +96,9 @@ struct Args {
     /// Start in Desktop Mode even if Console Mode was previously saved.
     #[arg(long, alias = "desktop-mode", conflicts_with = "console")]
     desktop: bool,
+    /// Internal: run the short-lived in-game menu overlay for an external emulator.
+    #[arg(long, hide = true)]
+    external_menu: bool,
     /// Plays the game briefly as a test, writing a frame to this folder, and exits with an error
     /// if it doesn't play.
     #[arg(long, requires = "core")]
@@ -102,6 +106,10 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    if args.external_menu {
+        return external_menu::run();
+    }
     // The old data folder only moves into a data folder that isn't there yet, so the log
     // folder inside it comes after.
     let adopted = paths::adopt_legacy_data(&paths::data_dir());
@@ -119,7 +127,7 @@ fn main() -> anyhow::Result<()> {
         }))
         .init();
     tracing::info!(
-        "RomP {} on {} {}",
+        "RommFC {} on {} {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
@@ -127,7 +135,6 @@ fn main() -> anyhow::Result<()> {
     if let Some(e) = log_error {
         tracing::warn!("opening the log file: {e}");
     }
-    let args = Args::parse();
     if let Err(e) = adopted {
         tracing::warn!("moving the old data folder: {e}");
     }

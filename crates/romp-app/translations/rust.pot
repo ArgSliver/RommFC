@@ -140,6 +140,168 @@ msgstr ""
 msgid "RetroAchievements did not accept the sign-in"
 msgstr ""
 
+#: crates/romp-app/src/app/achievements.rs
+msgid "Enter your RetroAchievements username and password."
+msgstr ""
+
+#: crates/romp-app/src/app/achievements.rs
+msgid "Signing in…"
+msgstr ""
+
+#: crates/romp-app/src/app/achievements.rs
+msgid "{}% of Steam players"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Series"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs crates/romp-app/src/details.rs
+msgid "Franchises"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs crates/romp-app/src/details.rs
+msgid "Genres"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "a collection with that name already exists"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "that name is too long"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "All games"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Favorites"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Recently played"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "For you"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs crates/romp-app/src/app/play_status.rs
+msgid "Now playing"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Backlog"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs crates/romp-app/src/storage.rs
+msgid "Games"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "No games"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "{0} game"
+msgid_plural "{0} games"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Platforms"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "No consoles match"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Collections"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Pair again to show them"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Couldn't update \"{0}\": {1}."
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Couldn't create the collection: {e}."
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Couldn't get your save from RomM"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Play with the save on this computer? It may be older than the one on RomM."
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Play"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "New collection"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs crates/romp-app/src/pad_labels.rs
+msgid "Create"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Rename collection"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Rename"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Delete \"{}\"?"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "The collection is removed from your RomM server. Its games stay in your library."
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Delete"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "The save state is removed from this computer and from your RomM server. A backup stays in the game's save folder."
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Go back to this save?"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "What is here now is kept as a backup."
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Restore"
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Couldn't rename \"{0}\": {1}."
+msgstr ""
+
+#: crates/romp-app/src/app/collections.rs
+msgid "Couldn't delete \"{0}\": {1}."
+msgstr ""
+
+#: crates/romp-app/src/app/game.rs crates/romp-app/src/app/navigation.rs
+msgid "Emulator"
+msgstr ""
+
 #: crates/romp-app/src/app/game.rs
 msgid "Plays from"
 msgstr ""
@@ -149,7 +311,7 @@ msgid "RomM's library on this computer"
 msgstr ""
 
 #: crates/romp-app/src/app/game.rs
-msgid "RomP can't play {} games yet."
+msgid "No emulator is configured for {} yet. Choose one in Settings → Consoles."
 msgstr ""
 
 #: crates/romp-app/src/app/game.rs
@@ -220,7 +382,7 @@ msgstr ""
 msgid "Could not write {name}'s settings: {e}"
 msgstr ""
 
-#: crates/romp-app/src/app/game.rs crates/romp-app/src/rpcs3.rs
+#: crates/romp-app/src/app/game.rs crates/romp-app/src/custom_emulators.rs crates/romp-app/src/rpcs3.rs
 msgid "Could not start {name}: {e}"
 msgstr ""
 
@@ -336,6 +498,162 @@ msgstr ""
 msgid "Couldn't change the pin: {e}."
 msgstr ""
 
+#: crates/romp-app/src/app/installs.rs
+msgid "This game isn't in RomP's library."
+msgstr ""
+
+#: crates/romp-app/src/app/installs.rs
+msgid "Your server has no file for this game."
+msgstr ""
+
+#: crates/romp-app/src/app/installs.rs
+msgid "A game"
+msgstr ""
+
+#: crates/romp-app/src/app/installs.rs
+msgid "Paused on this device"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "D-pad"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Move"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Open"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Change list"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Surprise me"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Desktop mode"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Console mode"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Quick menu"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Settings"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Move / Scroll"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Choose emulator"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs crates/romp-app/src/controllers.rs crates/romp-app/src/mapping.rs crates/romp-app/src/pad_labels.rs
+msgid "Select"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Favorite"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Change version"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Change file"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs crates/romp-app/src/controllers.rs crates/romp-app/src/pad_labels.rs
+msgid "Back"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Move / Change"
+msgstr ""
+
+#: crates/romp-app/src/app/navigation.rs
+msgid "Change section"
+msgstr ""
+
+#: crates/romp-app/src/app/patches.rs
+msgid "Connect to RomM to download this patch."
+msgstr ""
+
+#: crates/romp-app/src/app/patches.rs
+msgid "Couldn't apply the patch: {e}."
+msgstr ""
+
+#: crates/romp-app/src/app/patches.rs
+msgid "This patch doesn't match the original game."
+msgstr ""
+
+#: crates/romp-app/src/app/patches.rs
+msgid "RomM returned an empty patched game."
+msgstr ""
+
+#: crates/romp-app/src/app/patches.rs
+msgid "Original game"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Incomplete"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Finished"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Completed 100%"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Retired"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Never playing"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Backlogged"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Status…"
+msgstr ""
+
+#: crates/romp-app/src/app/play_status.rs
+msgid "Couldn't update the game's status: {e}."
+msgstr ""
+
+#: crates/romp-app/src/app/playthroughs.rs
+msgid "Default playthrough"
+msgstr ""
+
+#: crates/romp-app/src/app/playthroughs.rs
+msgid "Unavailable playthrough"
+msgstr ""
+
+#: crates/romp-app/src/app/playthroughs.rs
+msgid "Choose a different playthrough name."
+msgstr ""
+
+#: crates/romp-app/src/app/playthroughs.rs
+msgid "Couldn't create the playthrough: {e}."
+msgstr ""
+
 #: crates/romp-app/src/installs.rs
 msgid "{n} more waiting"
 msgid_plural "{n} more waiting"
@@ -400,78 +718,6 @@ msgstr ""
 
 #: crates/romp-app/src/notifications.rs
 msgid "Notification"
-msgstr ""
-
-#: crates/romp-app/src/app/patches.rs
-msgid "Connect to RomM to download this patch."
-msgstr ""
-
-#: crates/romp-app/src/app/patches.rs
-msgid "Couldn't apply the patch: {e}."
-msgstr ""
-
-#: crates/romp-app/src/app/patches.rs
-msgid "This patch doesn't match the original game."
-msgstr ""
-
-#: crates/romp-app/src/app/patches.rs
-msgid "RomM returned an empty patched game."
-msgstr ""
-
-#: crates/romp-app/src/app/patches.rs
-msgid "Original game"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Incomplete"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Finished"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Completed 100%"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Retired"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Never playing"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs crates/romp-app/src/app/collections.rs
-msgid "Now playing"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Backlogged"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Status…"
-msgstr ""
-
-#: crates/romp-app/src/app/play_status.rs
-msgid "Couldn't update the game's status: {e}."
-msgstr ""
-
-#: crates/romp-app/src/app/playthroughs.rs
-msgid "Default playthrough"
-msgstr ""
-
-#: crates/romp-app/src/app/playthroughs.rs
-msgid "Unavailable playthrough"
-msgstr ""
-
-#: crates/romp-app/src/app/playthroughs.rs
-msgid "Choose a different playthrough name."
-msgstr ""
-
-#: crates/romp-app/src/app/playthroughs.rs
-msgid "Couldn't create the playthrough: {e}."
 msgstr ""
 
 #: crates/romp-app/src/app/save_sync.rs
@@ -615,6 +861,42 @@ msgid "That takes two or three buttons held together. Try again."
 msgstr ""
 
 #: crates/romp-app/src/app/settings.rs
+msgid "Custom ({})"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Custom emulator"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "None"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Launches games in {}. Uses full screen in Console Mode or when full screen is enabled."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Choose an emulator executable, AppImage, or command (such as flatpak run …) below."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Uses RomP's built-in emulator. Switch to Custom emulator to use your own."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "No built-in emulator yet. Choose Custom emulator to bring your own."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "RomP can't find this program. Check the path or choose another."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "This file isn't marked executable. Run chmod +x on it to launch games."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
 msgid "That folder holds RomP's own files, so it can't be RomM's library. Nothing was changed."
 msgstr ""
 
@@ -752,224 +1034,6 @@ msgstr ""
 msgid "This computer doesn't trust the server's certificate. If the server signed it itself, add it to this computer's trusted certificates."
 msgstr ""
 
-#: crates/romp-app/src/app/achievements.rs
-msgid "Enter your RetroAchievements username and password."
-msgstr ""
-
-#: crates/romp-app/src/app/achievements.rs
-msgid "Signing in…"
-msgstr ""
-
-#: crates/romp-app/src/app/achievements.rs
-msgid "{}% of Steam players"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Series"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs crates/romp-app/src/details.rs
-msgid "Franchises"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs crates/romp-app/src/details.rs
-msgid "Genres"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "a collection with that name already exists"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "that name is too long"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "All games"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Favorites"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Recently played"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "For you"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Backlog"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs crates/romp-app/src/storage.rs
-msgid "Games"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "No games"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "{0} game"
-msgid_plural "{0} games"
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Platforms"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "No consoles match"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Collections"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Pair again to show them"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Couldn't update \"{0}\": {1}."
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Couldn't create the collection: {e}."
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Couldn't get your save from RomM"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Play with the save on this computer? It may be older than the one on RomM."
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Play"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "New collection"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs crates/romp-app/src/pad_labels.rs
-msgid "Create"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Rename collection"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Rename"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Delete \"{}\"?"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "The collection is removed from your RomM server. Its games stay in your library."
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Delete"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "The save state is removed from this computer and from your RomM server. A backup stays in the game's save folder."
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Go back to this save?"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "What is here now is kept as a backup."
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Restore"
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Couldn't rename \"{0}\": {1}."
-msgstr ""
-
-#: crates/romp-app/src/app/collections.rs
-msgid "Couldn't delete \"{0}\": {1}."
-msgstr ""
-
-#: crates/romp-app/src/app/installs.rs
-msgid "This game isn't in RomP's library."
-msgstr ""
-
-#: crates/romp-app/src/app/installs.rs
-msgid "Your server has no file for this game."
-msgstr ""
-
-#: crates/romp-app/src/app/installs.rs
-msgid "A game"
-msgstr ""
-
-#: crates/romp-app/src/app/installs.rs
-msgid "Paused on this device"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "D-pad"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Move"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Open"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Change list"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Surprise me"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Settings"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Play or download"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Favorite"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Change version"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Change file"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs crates/romp-app/src/controllers.rs crates/romp-app/src/pad_labels.rs
-msgid "Back"
-msgstr ""
-
-#: crates/romp-app/src/app/navigation.rs
-msgid "Change section"
-msgstr ""
-
 #: crates/romp-app/src/app/slots.rs
 msgid "Copying the save from {}…"
 msgstr ""
@@ -1024,10 +1088,6 @@ msgstr ""
 
 #: crates/romp-app/src/channels.rs
 msgid "This computer"
-msgstr ""
-
-#: crates/romp-app/src/console_settings.rs
-msgid "Emulator core"
 msgstr ""
 
 #: crates/romp-app/src/console_settings.rs
@@ -1108,10 +1168,6 @@ msgstr ""
 
 #: crates/romp-app/src/controllers.rs crates/romp-app/src/mapping.rs
 msgid "Right"
-msgstr ""
-
-#: crates/romp-app/src/controllers.rs crates/romp-app/src/mapping.rs crates/romp-app/src/pad_labels.rs
-msgid "Select"
 msgstr ""
 
 #: crates/romp-app/src/controllers.rs crates/romp-app/src/mapping.rs crates/romp-app/src/pad_labels.rs
@@ -1764,6 +1820,18 @@ msgstr ""
 
 #: crates/romp-app/src/credentials.rs
 msgid "Could not store the sign-in in the keychain: {e}"
+msgstr ""
+
+#: crates/romp-app/src/custom_emulators.rs
+msgid "No emulator program is set. Choose one in Settings → Consoles."
+msgstr ""
+
+#: crates/romp-app/src/custom_emulators.rs
+msgid "RomP can't find {}. Check the path in Settings → Consoles."
+msgstr ""
+
+#: crates/romp-app/src/custom_emulators.rs
+msgid "{} is not marked executable. Run chmod +x on it to launch games."
 msgstr ""
 
 #: crates/romp-app/src/details.rs
