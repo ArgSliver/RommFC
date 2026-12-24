@@ -1,113 +1,178 @@
-<h1 align="center">RommFC</h1>
+<div align="center">
 
-<p align="center">
-  <strong>RomM Fullscreen/Controller</strong> — A Linux-only, controller-first fork of <a href="https://github.com/RompEmu/RomP">RomP</a> with bring-your-own emulators for every console <a href="https://romm.app">RomM</a> supports.
+<img src="crates/romp-app/assets/icon-macos.png" alt="RommFC icon" width="88" />
+
+# RommFC
+
+**RomM Fullscreen / Controller**
+*A Linux-only, controller-first fork of [RomP](https://github.com/RompEmu/RomP) with bring-your-own emulators for every console [RomM](https://romm.app) supports.*
+
+<p>
+  <img src="https://img.shields.io/badge/Platform-Linux%20Only-1f6feb?style=flat-square&logo=linux&logoColor=white" alt="Platform: Linux Only" />
+  <img src="https://img.shields.io/badge/Display-Wayland%20%26%20X11-0969da?style=flat-square" alt="Display: Wayland and X11" />
+  <a href="https://romm.app"><img src="https://img.shields.io/badge/RomM-5.0%2B-6f42c1?style=flat-square" alt="Requires RomM 5.0+" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-2da44e?style=flat-square" alt="License: GPL-3.0-or-later" /></a>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/platform-Linux%20only-blue" alt="Platform: Linux only">
-  <a href="https://romm.app"><img src="https://img.shields.io/badge/RomM-5.0%2B-6f42c1" alt="Needs RomM 5.0 or newer"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-green" alt="License: GPL-3.0-or-later"></a>
+<p>
+  <a href="#why-rommfc">Why RommFC</a> •
+  <a href="#whats-different-from-romp">Comparison</a> •
+  <a href="#controller--keyboard-shortcuts">Controls</a> •
+  <a href="#setting-up-a-custom-emulator">Custom Emulators</a> •
+  <a href="#building--running-on-linux">Build on Linux</a>
 </p>
+
+<br />
+
+<img src="docs/screenshots/console-mode.png" alt="RommFC running in fullscreen Console Mode on Linux" width="100%" />
+
+<sub><em>RommFC in fullscreen Console Mode on Linux — browsing Game Boy Advance, Wii U, and Nintendo Switch games with controller prompts and high-contrast cursor focus.</em></sub>
+
+</div>
+
+<br />
+
+> [!NOTE]
+> **Linux only:** RommFC is built and maintained strictly for Linux (Wayland & X11). macOS and Windows are not supported in this fork.
 
 ---
 
-## What is RommFC?
+## Why RommFC?
 
 **RommFC** (*RomM Fullscreen/Controller*) turns your self-hosted [RomM](https://romm.app) library into a couch-ready Linux console launcher.
 
-Upstream [RomP](https://github.com/RompEmu/RomP) already handles connecting to RomM, downloading ROMs, syncing saves, and running built-in sandboxed libretro cores. **RommFC** builds on top of it specifically for **Linux** to solve two big gaps:
+Upstream [RomP](https://github.com/RompEmu/RomP) already excels at connecting to RomM, downloading ROMs, syncing saves, and running bundled libretro cores. **RommFC** extends it specifically for Linux living-room setups:
 
-1. **Play any console RomM supports with your own Linux emulators** — including **Nintendo Switch** (Eden, Ryujinx, Ryubing, Citron, Sudachi, etc.) and any other system that doesn't have a bundled libretro core, or swap any built-in core for your preferred standalone emulator.
-2. **A true living-room Console Mode with full controller support** — launch fullscreen, navigate every screen with a gamepad, launch every game fullscreen automatically, and pull up the in-game menu overlay over **any** emulator (including Eden and Ryujinx) with the **Guide** button (`PS` / `Xbox` / `Home` or `Select + Start`).
-
-> **Linux only:** RommFC is focused strictly on Linux (Wayland and X11). macOS and Windows builds are not supported or maintained in this fork.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🎮 Bring Your Own Emulators</strong><br />
+      Play <em>any</em> of the 70+ consoles RomM supports — including <strong>Nintendo Switch</strong> (Eden, Ryujinx, Citron, Sudachi) and <strong>Wii U</strong> (Cemu) — using native Linux binaries, AppImages, or Flatpaks.
+    </td>
+    <td width="50%" valign="top">
+      <strong>📺 Fullscreen Console Mode</strong><br />
+      Switch between Desktop Mode and a fullscreen, couch-friendly Console Mode where every built-in core and custom emulator launches fullscreen automatically.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🕹️ Universal In-Game Guide Menu</strong><br />
+      Press the <strong>Guide</strong> button (<kbd>PS</kbd> / <kbd>Xbox</kbd> / <kbd>Home</kbd>) over <em>any</em> running game — including external emulators like Eden — to pause it and open a controller-driven overlay.
+    </td>
+    <td width="50%" valign="top">
+      <strong>✨ High-Contrast Controller UI</strong><br />
+      Navigate your Library, Game Page action buttons, and all 6 Settings tabs entirely with a gamepad, backed by a bright glowing focus ring and live button prompts.
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## What's Different From RomP?
 
 | Area | Upstream RomP | RommFC (This Fork) |
-| --- | --- | --- |
-| **Supported platforms** | macOS, Windows, Linux | **Linux only** |
-| **Emulators** | Built-in libretro cores + xemu, RPCS3, PICO-8 | **All built-in cores + Bring Your Own Emulator for every RomM console** (70+ platforms including Switch, Xbox 360, PS4, etc.) |
+| :--- | :--- | :--- |
+| **Target OS** | macOS, Windows, Linux | **Linux only** (Wayland & X11) |
+| **Supported consoles** | Built-in libretro cores + xemu, RPCS3, PICO-8 | **All built-in cores + Bring Your Own Emulator for every RomM console** (70+ platforms) |
 | **Emulator formats** | Bundled cores only | Native Linux binaries, **AppImages**, commands on `PATH`, and **Flatpaks** (`flatpak run …`) |
-| **Launcher modes** | Desktop window | **Desktop Mode** and fullscreen **Console Mode** (`--console` / `--desktop`, `F11`, or controller `Select`) |
-| **Fullscreen games** | Optional preference | **Automatic fullscreen** for both built-in cores and custom emulators in Console Mode |
-| **Controller UI** | Basic Library / Game navigation | **Full controller navigation** across Library, Game Page action buttons, all 6 Settings tabs, and high-contrast glowing cursor highlights |
-| **In-Game Overlay** | Built-in libretro cores only | **Guide (`PS` / `Xbox` / `Home` or `Select + Start`) menu works over external emulators too** (floating always-on-top overlay over Eden, Ryujinx, PCSX2, etc., plus RommFC menus) |
+| **Launcher modes** | Desktop window | **Desktop Mode** & fullscreen **Console Mode** (`--console` / `--desktop`, <kbd>F11</kbd>, or <kbd>View</kbd>/<kbd>Select</kbd>) |
+| **Fullscreen games** | Optional setting | **Automatic fullscreen** for both built-in cores and custom emulators in Console Mode |
+| **Controller navigation** | Library & basic game controls | Full gamepad control across **Library**, **Game Page actions**, and **all 6 Settings tabs** with high-contrast cursor glow |
+| **Guide button overlay** | Built-in libretro cores only | Works over **external emulators too** — pauses the emulator and pops up a matching controller overlay |
 
 ---
 
 ## Key Features
 
 ### 1. Bring Your Own Emulators for Every RomM Console
-- Open **Settings → Consoles** to see every console synced from your RomM server, or switch the filter to **All RomM consoles** to browse 70+ platforms with instant search.
-- Pick a built-in core (when available) or select **Custom emulator** to point RommFC at any Linux binary, AppImage, shell script, or Flatpak command (`flatpak run <app-id>`).
-- **Smart Linux auto-detection** automatically recognizes 30+ standalone emulators — including **Eden**, **Ryujinx**, **Ryubing**, **Citron**, **Sudachi**, **Torzu**, **Yuzu**, **Dolphin**, **PCSX2**, **RPCS3**, **Cemu**, **DuckStation**, **PPSSPP**, **Azahar / Citra**, **melonDS**, **Flycast**, **xemu**, **Vita3K**, **shadPS4**, **RetroArch**, **mGBA**, and more — and pre-fills launch arguments and fullscreen flags.
-- Supports `{rom}`, `{rom_dir}`, and `{rom_name}` placeholders (appends the ROM path automatically if omitted) and warns inline if a picked file is missing executable permissions (`chmod +x`).
-- Unconfigured consoles (like Nintendo Switch before setup) show a **Choose emulator…** button right on the game page that jumps straight to that console's settings card.
+- Open **Settings → Consoles** to manage every platform in your RomM library, or switch the filter to **All RomM consoles** to search across 70+ systems.
+- Keep a built-in core or switch any console to **Custom emulator** and point RommFC at an AppImage, native Linux binary, wrapper script, or Flatpak command (`flatpak run <app-id>`).
+- **Smart auto-detection** recognizes 30+ popular Linux emulators and automatically pre-fills launch arguments and fullscreen flags.
+- Supports `{rom}`, `{rom_dir}`, and `{rom_name}` placeholders (automatically appending the ROM path if omitted) and warns inline if a chosen file needs `chmod +x`.
+- Consoles without an emulator yet display a **Choose emulator…** button right on the game page that jumps straight to that console's settings card.
+
+<details>
+<summary><strong>Supported auto-detected Linux emulators (30+)</strong></summary>
+
+<br />
+
+| Platform / Family | Auto-Detected Emulators |
+| :--- | :--- |
+| **Nintendo Switch** | Eden, Ryujinx, Ryubing, Citron, Sudachi, Torzu, Yuzu |
+| **Nintendo (Home & Handheld)** | Cemu, Dolphin, Azahar, Citra, melonDS, mGBA, VisualBoyAdvance-M |
+| **PlayStation** | RPCS3, PCSX2, DuckStation, PPSSPP, Vita3K, shadPS4 |
+| **Xbox / Sega / Multi-System** | xemu, Xenia, Flycast, Redream, RetroArch, Mednafen, Ares |
+
+*Any other Linux executable, AppImage, script, or Flatpak works too — just set its custom launch arguments and fullscreen flag.*
+
+</details>
 
 ### 2. Desktop Mode & Fullscreen Console Mode
-- Switch cleanly between **Desktop Mode** and **Console Mode** from **Settings → General**, the Library toolbar, **`F11`**, controller **`Select`**, or launch flags (`--console` / `--desktop`).
-- **Console Mode** opens RommFC fullscreen, replaces the desktop sidebar with a streamlined console top bar, scales game shelves and cover art up for couch viewing, keeps controller button prompts visible, and remembers your Desktop window size/position when switching back.
-- In Console Mode, **every game launches fullscreen automatically** (libretro cores, xemu, RPCS3, PICO-8, and custom external emulators via their configured fullscreen flag), and RommFC returns fullscreen when the emulator exits.
+- Toggle instantly via **Settings → General**, the Library toolbar, <kbd>F11</kbd>, controller <kbd>View</kbd> / <kbd>Share</kbd>, or CLI flags (`--console` / `--desktop`).
+- **Console Mode** launches fullscreen, swaps the desktop sidebar for a clean console top bar, scales cover art for living-room readability, keeps live gamepad prompts anchored at the bottom, and restores your previous desktop window size when switching back.
+- Every game — built-in libretro core or external emulator — launches straight into fullscreen in Console Mode, and RommFC automatically returns fullscreen to the foreground when the emulator exits.
 
-### 3. Guide Button Menu Overlay Over Every Game (Including External Emulators)
-RomP's built-in **Guide** button (`PS` / `Xbox` / `Home`, or **`Select + Start`**, or your custom combo in **Settings → Players**) now works everywhere:
+### 3. Guide Button Overlay Over Every Game
+RomP's **Guide** button (<kbd>PS</kbd> / <kbd>Xbox</kbd> / <kbd>Home</kbd>, or <kbd>Select</kbd> + <kbd>Start</kbd>, or your custom combo in **Settings → Players**) now works consistently everywhere:
 
-- **In built-in libretro cores:** opens RomP's full native in-game menu (Resume, Pause, Restart, Save states, Look, Volume, Controllers, Quit game).
-- **Over external emulators (Eden, Ryujinx, Dolphin, PCSX2, etc.):** pops up a matching **always-on-top floating menu overlay** driven directly by your controller so you can **Resume**, **Quit game** cleanly, jump **Back to RommFC menu**, open **Settings / Console emulators**, toggle **Desktop / Console Mode**, or **Quit RommFC**.
-- **In RommFC menus:** opens the same quick menu overlay (or press **`F10`** on keyboard).
+- **Inside built-in libretro cores:** opens RomP's native in-game menu (Resume, Pause, Restart, Save states, Look, Volume, Controllers, Quit game).
+- **Over external emulators (Eden, Ryujinx, Cemu, Dolphin, PCSX2, etc.):** pauses the emulator process cleanly so controller inputs never bleed through, and pops up a matching controller-driven menu to **Resume**, **Quit game**, return **Back to RommFC**, open **Settings**, toggle **Desktop / Console Mode**, or **Quit RommFC**.
+- **Inside RommFC menus:** opens the quick menu overlay directly (or press <kbd>F10</kbd> on keyboard).
 
-### 4. Full Controller Navigation & High-Contrast Cursor
-- **Library Grid:** Move across covers with D-pad/stick, switch consoles/lists with `L1`/`R1` (`LB`/`RB`), toggle Downloaded Only with `X`/`Square`, toggle Console Mode with `Select`, and spot your active game immediately via a high-contrast outer double-ring glow.
-- **Game Page:** Move **Left / Right** across **Play / Download / Choose emulator…**, **Emulator…**, **Delete download**, and **Favorites** with a bright glowing highlight ring; **Up / Down** scrolls details; **`A` / `Cross`** activates the highlighted button; **`B` / `Circle`** goes back.
-- **Settings:** Cycle all 6 tabs with `L1`/`R1`, move rows with `Up`/`Down`, adjust values with `Left`/`Right`, and confirm/pick emulators with `A`/`Cross`.
+### 4. High-Contrast Controller Navigation
+- **Library:** Browse covers with D-pad / Left Stick, switch consoles with <kbd>LB</kbd> / <kbd>RB</kbd>, pick a random game with <kbd>X</kbd> / <kbd>Square</kbd>, toggle Console Mode with <kbd>View</kbd> / <kbd>Share</kbd>, and spot your selection immediately with a bright double-ring cursor glow.
+- **Game Page:** Move <kbd>Left</kbd> / <kbd>Right</kbd> across **Play / Download / Choose emulator…**, **Emulator…**, **Delete download**, and **Favorites** with high-contrast action highlights; <kbd>Up</kbd> / <kbd>Down</kbd> scrolls game details.
+- **Settings:** Cycle all 6 tabs with <kbd>LB</kbd> / <kbd>RB</kbd>, move rows with <kbd>Up</kbd> / <kbd>Down</kbd>, adjust values with <kbd>Left</kbd> / <kbd>Right</kbd>, and confirm with <kbd>A</kbd> / <kbd>Cross</kbd>.
 
 ---
 
 ## Controller & Keyboard Shortcuts
 
-| Action | PlayStation | Xbox | Keyboard |
-| --- | --- | --- | --- |
-| **Open / Close Game & Quick Menu** *(menus, cores & external emulators)* | `PS` *(or `Share + Options`)* | `Xbox / Guide` *(or `View + Menu`)* | `Esc` *(in core)* / `F10` |
-| **Toggle Console / Desktop Mode** | `Share / Create` | `View / Select` | `F11` |
-| **Navigate / Move Cursor** | `D-pad` / `Left Stick` | `D-pad` / `Left Stick` | `Arrow Keys` |
-| **Confirm / Select** | `Cross` | `A` | `Enter` |
-| **Back / Close Overlay** | `Circle` | `B` | `Esc` |
-| **Previous / Next Console or Tab** | `L1` / `R1` | `LB` / `RB` | `[` / `]` |
-| **Open Settings** *(from Library)* | `Options` | `Menu / Start` | `Ctrl+,` |
-| **Configure Emulator** *(on Game Page)* | `Square` | `X` *(or `Y`)* | Click **Emulator…** |
+| Action | Xbox | PlayStation | Keyboard |
+| :--- | :---: | :---: | :---: |
+| **Open / Close Quick & In-Game Menu** *(everywhere)* | <kbd>Xbox</kbd> *(or <kbd>View</kbd>+<kbd>Menu</kbd>)* | <kbd>PS</kbd> *(or <kbd>Share</kbd>+<kbd>Options</kbd>)* | <kbd>Esc</kbd> *(in core)* / <kbd>F10</kbd> |
+| **Toggle Console / Desktop Mode** | <kbd>View</kbd> | <kbd>Share</kbd> / <kbd>Create</kbd> | <kbd>F11</kbd> |
+| **Move Cursor / Navigate** | <kbd>D-pad</kbd> / <kbd>Left Stick</kbd> | <kbd>D-pad</kbd> / <kbd>Left Stick</kbd> | <kbd>Arrow Keys</kbd> |
+| **Open / Confirm** | <kbd>A</kbd> | <kbd>Cross</kbd> | <kbd>Enter</kbd> |
+| **Back / Close Overlay** | <kbd>B</kbd> | <kbd>Circle</kbd> | <kbd>Esc</kbd> |
+| **Previous / Next Console or Settings Tab** | <kbd>LB</kbd> / <kbd>RB</kbd> | <kbd>L1</kbd> / <kbd>R1</kbd> | <kbd>[</kbd> / <kbd>]</kbd> |
+| **Surprise Me** *(from Library)* | <kbd>X</kbd> | <kbd>Square</kbd> | — |
+| **Open Settings** *(from Library)* | <kbd>Menu</kbd> | <kbd>Options</kbd> | <kbd>Ctrl</kbd>+<kbd>,</kbd> |
+| **Configure Emulator** *(on Game Page)* | <kbd>X</kbd> / <kbd>Y</kbd> | <kbd>Square</kbd> / <kbd>Triangle</kbd> | Click **Emulator…** |
 
 ---
 
-## Setting Up a Custom Emulator (Example: Nintendo Switch)
+## Setting Up a Custom Emulator
 
-1. Open **Settings → Consoles** (or open any Switch game and click **Choose emulator…**).
-2. Search for **Switch** (if you haven't synced Switch games yet, switch the filter from **My library** to **All RomM consoles**).
+Using **Nintendo Switch** (Eden or Ryujinx) as an example:
+
+1. Open **Settings → Consoles** (or open any Switch game and select **Choose emulator…**).
+2. Search for **Switch** *(if none are synced yet, switch the filter from **My library** to **All RomM consoles**)*.
 3. Change **Emulator** to **Custom emulator**.
-4. Click **Choose…** and pick your Linux emulator binary or `.AppImage` (for example `Eden.AppImage` or `Ryujinx`), or type a Flatpak command such as:
+4. Click **Choose…** and pick your Linux binary or `.AppImage` (e.g. `eden.appimage`), or enter a Flatpak command:
    ```text
    flatpak run io.github.ryubing.Ryujinx
    ```
-5. RommFC auto-fills **Launch arguments** (e.g. `-g {rom}` for Eden/Citron/Sudachi or `{rom}` for Ryujinx) and **Fullscreen flag** (e.g. `-f` or `--fullscreen`).
-6. Go back to your Switch game and press **Play**.
+5. RommFC automatically fills **Launch arguments** (such as `-g {rom}` for Eden or `{rom}` for Ryujinx) and **Fullscreen flag** (such as `-f` or `--fullscreen`).
+6. Return to your game and press **Play**.
 
-*(Note: Switch emulators like Eden and Ryujinx still require your own Switch `prod.keys` and firmware installed inside the emulator itself.)*
+> [!TIP]
+> Standalone emulators like Eden, Ryujinx, and Cemu still need their own firmware or decryption keys (such as Switch `prod.keys`) configured inside the emulator once before launching games through RommFC.
 
 ---
 
 ## Building & Running on Linux
 
-### Requirements
-- A [RomM](https://romm.app) server (version **5.0 or newer**)
-- Rust (`stable` toolchain via [rustup](https://rustup.rs))
-- C/C++ toolchain, CMake, and Linux audio/graphics/input development libraries
+### Prerequisites
+- A running [RomM](https://romm.app) server (**v5.0+**)
+- [Rust (`stable`)](https://rustup.rs) toolchain
+- C/C++ compiler, CMake, and Linux audio / graphics / Wayland / X11 dev libraries
 
 ### 1. Install Build Dependencies
 
-**Fedora:**
+<details open>
+<summary><strong>Fedora</strong></summary>
+
 ```bash
 sudo dnf install -y \
   gcc gcc-c++ cmake make pkgconf-pkg-config \
@@ -116,7 +181,11 @@ sudo dnf install -y \
   libxkbcommon-devel libxkbcommon-x11-devel
 ```
 
-**Ubuntu / Debian:**
+</details>
+
+<details>
+<summary><strong>Ubuntu / Debian</strong></summary>
+
 ```bash
 sudo apt-get update && sudo apt-get install -y \
   build-essential cmake pkg-config \
@@ -125,7 +194,11 @@ sudo apt-get update && sudo apt-get install -y \
   libxkbcommon-dev libxkbcommon-x11-0
 ```
 
-**Arch Linux:**
+</details>
+
+<details>
+<summary><strong>Arch Linux</strong></summary>
+
 ```bash
 sudo pacman -S --needed \
   base-devel cmake pkgconf \
@@ -133,54 +206,63 @@ sudo pacman -S --needed \
   wayland libxkbcommon libxkbcommon-x11
 ```
 
-If you don't have Rust installed yet:
+</details>
+
+If Rust isn't installed yet:
+
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source "$HOME/.cargo/env"
 ```
 
 ### 2. Build Both `romp` and `romp-runner`
-Build the full workspace so `romp-runner` (used by built-in libretro cores) is placed right beside the main binary:
+Build the full workspace so `romp-runner` (required for bundled libretro cores) sits right next to the launcher binary:
 
 ```bash
 cargo build --release --locked
 ```
 
 ### 3. Launch RommFC
+
 ```bash
 ./target/release/romp            # Launch in your last saved mode
 ./target/release/romp --console  # Launch directly in fullscreen Console Mode
 ./target/release/romp --desktop  # Force Desktop Mode on launch
 ```
 
-To run the full test suite (including headless UI render tests):
-```bash
-cargo test --workspace --locked
-```
+<details>
+<summary><strong>Testing & Local Packaging (AppImage / RPM / DEB)</strong></summary>
 
-To package a Linux `.rpm`, `.deb`, or `.AppImage` locally into `dist/`:
 ```bash
+# Run the full test suite (including headless UI render tests)
+cargo test --workspace --locked
+
+# Package Linux .AppImage, .rpm, .deb, and .tar.gz into dist/
 make dist
 ```
 
-*(Internal binary and data directory names remain `romp` / `~/.local/share/romp` so existing RomP libraries, downloads, and saves carry over seamlessly.)*
+</details>
+
+> [!NOTE]
+> Internal binary and data directory names remain `romp` / `~/.local/share/Romp` so existing RomP libraries, downloads, and saves carry over seamlessly.
 
 ---
 
 ## Inherited From Upstream RomP
 
-RommFC keeps all of upstream RomP's core RomM features intact:
-- Automatic ROM downloading, offline play, and direct-from-library support
+RommFC preserves all of upstream RomP's core capabilities:
+
+- Automatic ROM downloading, offline play, and direct-from-library launches
 - Automatic BIOS fetching from RomM firmware
 - Cloud save & save-state sync, save history, and multiple playthroughs (RomM 5.5+)
-- Sandboxed built-in libretro cores with CRT / handheld shaders ("Looks")
-- RetroAchievements popups and game-page checklists
+- Sandboxed built-in libretro cores with CRT & handheld shaders ("Looks")
+- RetroAchievements notifications and game-page checklists
 - Multi-disc games, game versions, translation patches, and per-console controller remapping
 
 ---
 
 ## Credits & License
 
-RommFC is a Linux-focused fork of [**RomP**](https://github.com/RompEmu/RomP) created by [Beshr Kayali Reinholdsson](https://beshr.com).
+RommFC is a Linux-only fork of [**RomP**](https://github.com/RompEmu/RomP) by [Beshr Kayali Reinholdsson](https://beshr.com).
 
 Licensed under the **GNU General Public License v3.0 or later** — see [LICENSE](LICENSE).
