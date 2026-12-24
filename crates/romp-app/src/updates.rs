@@ -1,11 +1,34 @@
-//! Whether a newer RomP is out, and which of its downloads suits this computer.
+//! Whether a newer RommFC is out, and which of its downloads suits this computer.
 use crate::external::Asset;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const RELEASES: &str = "https://api.github.com/repos/RompEmu/RomP/releases/latest";
+/// `owner/repo` detected at build time from `GITHUB_REPOSITORY` or `git origin`
+/// (always empty when pointing at upstream `RompEmu/RomP`).
+pub const GITHUB_REPO: &str = env!("ROMMFC_GITHUB_REPO");
 pub const STATE_KEY: &str = "updates";
 const CHECK_EVERY: i64 = 24 * 60 * 60;
+
+pub fn releases_url() -> Option<String> {
+    releases_url_for(GITHUB_REPO)
+}
+
+fn releases_url_for(repo: &str) -> Option<String> {
+    let repo = repo.trim();
+    if repo.is_empty() || repo.eq_ignore_ascii_case("RompEmu/RomP") {
+        return None;
+    }
+    Some(format!(
+        "https://api.github.com/repos/{repo}/releases/latest"
+    ))
+}
+
+pub fn is_upstream_romp_release(release: &Release) -> bool {
+    release
+        .page
+        .to_ascii_lowercase()
+        .contains("github.com/rompemu/romp")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -46,10 +69,10 @@ impl Platform {
         match self {
             Self::MacOs => format!("RomP-{version}-macos-arm64.zip"),
             Self::Windows => format!("RomP-{version}-windows-x86_64.zip"),
-            Self::AppImage => format!("RomP-{version}-x86_64.AppImage"),
-            Self::Deb => format!("RomP-{version}-x86_64.deb"),
-            Self::Rpm => format!("RomP-{version}-x86_64.rpm"),
-            Self::Linux => format!("RomP-{version}-linux-x86_64.tar.gz"),
+            Self::AppImage => format!("RommFC-{version}-x86_64.AppImage"),
+            Self::Deb => format!("RommFC-{version}-x86_64.deb"),
+            Self::Rpm => format!("RommFC-{version}-x86_64.rpm"),
+            Self::Linux => format!("RommFC-{version}-linux-x86_64.tar.gz"),
         }
     }
 }
@@ -223,28 +246,45 @@ mod tests {
     }
 
     const ALL_FILES: [&str; 12] = [
-        "RomP-0.13.1-linux-x86_64.tar.gz",
-        "RomP-0.13.1-linux-x86_64.tar.gz.sha512",
+        "RommFC-0.13.1-linux-x86_64.tar.gz",
+        "RommFC-0.13.1-linux-x86_64.tar.gz.sha512",
         "RomP-0.13.1-macos-arm64.zip",
         "RomP-0.13.1-macos-arm64.zip.sha512",
         "RomP-0.13.1-windows-x86_64.zip",
         "RomP-0.13.1-windows-x86_64.zip.sha512",
-        "RomP-0.13.1-x86_64.AppImage",
-        "RomP-0.13.1-x86_64.AppImage.sha512",
-        "RomP-0.13.1-x86_64.deb",
-        "RomP-0.13.1-x86_64.deb.sha512",
-        "RomP-0.13.1-x86_64.rpm",
-        "RomP-0.13.1-x86_64.rpm.sha512",
+        "RommFC-0.13.1-x86_64.AppImage",
+        "RommFC-0.13.1-x86_64.AppImage.sha512",
+        "RommFC-0.13.1-x86_64.deb",
+        "RommFC-0.13.1-x86_64.deb.sha512",
+        "RommFC-0.13.1-x86_64.rpm",
+        "RommFC-0.13.1-x86_64.rpm.sha512",
     ];
 
     fn release(version: &str) -> Release {
         Release {
             version: version.into(),
-            page: format!("https://github.com/RompEmu/RomP/releases/tag/v{version}"),
+            page: format!("https://github.com/example/RommFC/releases/tag/v{version}"),
             download: None,
             file: None,
             digest: None,
         }
+    }
+
+    #[test]
+    fn releases_url_never_targets_upstream_romp() {
+        assert_eq!(releases_url_for(""), None);
+        assert_eq!(releases_url_for("RompEmu/RomP"), None);
+        assert_eq!(releases_url_for("rompemu/romp"), None);
+        assert_eq!(
+            releases_url_for("myuser/RommFC").as_deref(),
+            Some("https://api.github.com/repos/myuser/RommFC/releases/latest")
+        );
+        let upstream = Release {
+            page: "https://github.com/RompEmu/RomP/releases/tag/v0.26.0".into(),
+            ..release("0.26.0")
+        };
+        assert!(is_upstream_romp_release(&upstream));
+        assert!(!is_upstream_romp_release(&release("0.26.0")));
     }
 
     #[test]
@@ -276,10 +316,10 @@ mod tests {
         };
         assert!(pick(Platform::MacOs).ends_with("/RomP-0.13.1-macos-arm64.zip"));
         assert!(pick(Platform::Windows).ends_with("/RomP-0.13.1-windows-x86_64.zip"));
-        assert!(pick(Platform::AppImage).ends_with("/RomP-0.13.1-x86_64.AppImage"));
-        assert!(pick(Platform::Linux).ends_with("/RomP-0.13.1-linux-x86_64.tar.gz"));
-        assert!(pick(Platform::Deb).ends_with("/RomP-0.13.1-x86_64.deb"));
-        assert!(pick(Platform::Rpm).ends_with("/RomP-0.13.1-x86_64.rpm"));
+        assert!(pick(Platform::AppImage).ends_with("/RommFC-0.13.1-x86_64.AppImage"));
+        assert!(pick(Platform::Linux).ends_with("/RommFC-0.13.1-linux-x86_64.tar.gz"));
+        assert!(pick(Platform::Deb).ends_with("/RommFC-0.13.1-x86_64.deb"));
+        assert!(pick(Platform::Rpm).ends_with("/RommFC-0.13.1-x86_64.rpm"));
     }
 
     #[test]

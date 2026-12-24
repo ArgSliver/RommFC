@@ -268,6 +268,11 @@ pub fn run(console_mode_override: Option<bool>) -> anyhow::Result<Option<std::pa
     ui.global::<crate::Locale>().set_rtl(crate::i18n::rtl());
     ui.global::<crate::Palette>()
         .set_color_scheme(prefs.color_scheme());
+    if !crate::updates::GITHUB_REPO.is_empty() {
+        let brand = ui.global::<crate::Brand>();
+        brand.set_website(format!("https://github.com/{}", crate::updates::GITHUB_REPO).into());
+        brand.set_website_label(format!("github.com/{}", crate::updates::GITHUB_REPO).into());
+    }
     ui.set_console_mode(prefs.console_mode);
     ui.set_pref_console_mode(i32::from(prefs.console_mode));
     let placement = Placement::from_json(shared.store.lock().unwrap().get(WINDOW_KEY).as_deref());

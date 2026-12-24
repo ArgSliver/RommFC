@@ -1055,7 +1055,7 @@ msgid "Couldn't delete the save state: {}."
 msgstr ""
 
 #: crates/romp-app/src/app/updates.rs
-msgid "Couldn't update RomP: {e}"
+msgid "Couldn't update RommFC: {e}"
 msgstr ""
 
 #: crates/romp-app/src/app/whats_new.rs

@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions: {}
 
@@ -11,17 +12,28 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Check the tag matches the crate version
+      - id: resolve
+        name: Resolve and verify release version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          test "${GITHUB_REF_NAME#v}" = "$version" || {
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
-            exit 1
-          }
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            test "${GITHUB_REF_NAME#v}" = "$version" || {
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+              exit 1
+            }
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
@@ -29,7 +41,7 @@ jobs:
     permissions:
       contents: read
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ needs.version.outputs.tag }}
 
   smoke:
     needs: build
@@ -38,7 +50,7 @@ jobs:
       contents: read
 
   publish:
-    needs: [build, smoke]
+    needs: [version, build, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -55,6 +67,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
-          make release-notes VERSION="${GITHUB_REF_NAME#v}" > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "RommFC ${GITHUB_REF_NAME#v} (Linux)" --notes-file notes.md
+          if make release-notes VERSION="$RELEASE_VERSION" > notes.md 2>/dev/null; then
+            gh release create "$RELEASE_TAG" dist/* \
+              --target "$GITHUB_SHA" \
+              --title "RommFC $RELEASE_VERSION (Linux)" \
+              --notes-file notes.md
+          else
+            gh release create "$RELEASE_TAG" dist/* \
+              --target "$GITHUB_SHA" \
+              --title "RommFC $RELEASE_VERSION (Linux)" \
+              --generate-notes
+          fi

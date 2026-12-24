@@ -10,7 +10,18 @@ fn now() -> i64 {
 
 impl Controller {
     fn update_state(&self) -> State {
-        State::from_json(self.shared.store.lock().unwrap().get(STATE_KEY).as_deref())
+        let mut state =
+            State::from_json(self.shared.store.lock().unwrap().get(STATE_KEY).as_deref());
+        if state
+            .latest
+            .as_ref()
+            .is_some_and(updates::is_upstream_romp_release)
+        {
+            state.latest = None;
+            state.checked_at = 0;
+            self.save_update_state(&state);
+        }
+        state
     }
 
     fn save_update_state(&self, state: &State) {
@@ -24,6 +35,9 @@ impl Controller {
     /// Asks GitHub for the newest release, at most once a day, and tells about it.
     pub(super) fn check_for_updates(&self) {
         self.show_update();
+        let Some(releases_url) = updates::releases_url() else {
+            return;
+        };
         let state = self.update_state();
         if !self.prefs.get().check_updates || !state.due(now()) {
             return;
@@ -31,9 +45,9 @@ impl Controller {
         let http = self.shared.http.clone();
         let store = self.shared.store.clone();
         self.shared.rt.spawn(async move {
-            match updates::latest(&http, updates::RELEASES, Platform::current()).await {
+            match updates::latest(&http, &releases_url, Platform::current()).await {
                 Ok(latest) => {
-                    tracing::info!(version = latest.version, "newest RomP release");
+                    tracing::info!(version = latest.version, "newest RommFC release");
                     let state = State {
                         checked_at: now(),
                         latest: Some(latest),
@@ -42,7 +56,7 @@ impl Controller {
                     store.lock().unwrap().set(STATE_KEY, &state.to_json());
                     on_ui(|c| c.show_update());
                 }
-                Err(e) => tracing::warn!("checking for a newer RomP: {e}"),
+                Err(e) => tracing::warn!("checking for a newer RommFC: {e}"),
             }
         });
     }
@@ -123,14 +137,14 @@ impl Controller {
         self.update_working.set(false);
         match result {
             Ok(program) => {
-                tracing::info!("updated RomP in place; starting {}", program.display());
+                tracing::info!("updated RommFC in place; starting {}", program.display());
                 self.restart_into.replace(Some(program));
                 let _ = slint::quit_event_loop();
             }
             Err(e) => {
-                tracing::warn!("updating RomP: {e}");
+                tracing::warn!("updating RommFC: {e}");
                 self.update_failed
-                    .replace(Some(tr::tr!("Couldn't update RomP: {e}", e)));
+                    .replace(Some(tr::tr!("Couldn't update RommFC: {e}", e)));
                 self.show_update();
             }
         }

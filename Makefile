@@ -28,19 +28,25 @@ NFPM := target/nfpm-$(NFPM_VERSION)
 APP := $(DIST)/RomP.app
 ICONSET := $(DIST)/RomP.iconset
 MACOS_ZIP := $(DIST)/RomP-$(RELEASE)-macos-$(ARCH).zip
-LINUX_NAME := RomP-$(RELEASE)-linux-$(ARCH)
+GITHUB_REPOSITORY ?= $(shell git remote get-url origin 2>/dev/null | sed -n 's#.*github\.com[:/]\([^/]*\)/\([^/.]*\)\(\.git\)\{0,1\}$$#\1/\2#p')
+# Never point Gear Lever / AppImageUpdate back at upstream RompEmu/RomP.
+APPIMAGE_REPO := $(if $(filter RompEmu/RomP rompemu/romp,$(GITHUB_REPOSITORY)),,$(GITHUB_REPOSITORY))
+GITHUB_OWNER := $(word 1,$(subst /, ,$(APPIMAGE_REPO)))
+GITHUB_REPO := $(word 2,$(subst /, ,$(APPIMAGE_REPO)))
+
+LINUX_NAME := RommFC-$(RELEASE)-linux-$(ARCH)
 LINUX_TAR := $(DIST)/$(LINUX_NAME).tar.gz
-APPDIR := $(DIST)/RomP.AppDir
-APPIMAGE := $(DIST)/RomP-$(RELEASE)-$(ARCH).AppImage
-# For AppImageUpdate and the like: nightlies follow the nightly release, releases the latest one.
+APPDIR := $(DIST)/RommFC.AppDir
+APPIMAGE := $(DIST)/RommFC-$(RELEASE)-$(ARCH).AppImage
+# For AppImageUpdate / Gear Lever: nightlies follow the nightly release, releases the latest one.
 APPIMAGE_CHANNEL := $(if $(filter nightly,$(RELEASE)),nightly,latest)
-APPIMAGE_UPDATE := gh-releases-zsync|RompEmu|RomP|$(APPIMAGE_CHANNEL)|RomP-*-$(ARCH).AppImage.zsync
+APPIMAGE_UPDATE := $(if $(and $(GITHUB_OWNER),$(GITHUB_REPO)),gh-releases-zsync|$(GITHUB_OWNER)|$(GITHUB_REPO)|$(APPIMAGE_CHANNEL)|RommFC-*-$(ARCH).AppImage.zsync,)
 # winit loads these when it starts on X11 and panics without them, and minimal installs
 # don't have libxkbcommon-x11, so the AppImage brings them. None is on AppImage's excludelist.
 LINUX_LIBDIR := /usr/lib/x86_64-linux-gnu
 APPIMAGE_LIBS := libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1
 APPIMAGE_LIB_PACKAGES := libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1
-PACKAGE := $(DIST)/RomP-$(RELEASE)-$(ARCH)
+PACKAGE := $(DIST)/RommFC-$(RELEASE)-$(ARCH)
 WINDOWS_NAME := RomP-$(RELEASE)-windows-$(ARCH)
 WINDOWS_ZIP := $(DIST)/$(WINDOWS_NAME).zip
 
@@ -186,8 +192,8 @@ appimage: build $(APPIMAGETOOL) $(APPIMAGE_RUNTIME)
 	ln -s usr/bin/romp $(APPDIR)/AppRun
 # zsyncmake writes the .zsync file to the current folder.
 	cd $(DIST) && ARCH=$(ARCH) $(abspath $(APPIMAGETOOL)) --runtime-file $(abspath $(APPIMAGE_RUNTIME)) \
-		--updateinformation '$(APPIMAGE_UPDATE)' $(notdir $(APPDIR)) $(notdir $(APPIMAGE))
-	test -f $(APPIMAGE).zsync
+		$(if $(APPIMAGE_UPDATE),--updateinformation '$(APPIMAGE_UPDATE)') $(notdir $(APPDIR)) $(notdir $(APPIMAGE))
+	$(if $(APPIMAGE_UPDATE),test -f $(APPIMAGE).zsync)
 	rm -rf $(APPDIR)
 	$(call checksum,$(APPIMAGE))
 
