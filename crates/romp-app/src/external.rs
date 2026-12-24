@@ -421,12 +421,12 @@ impl Running {
                     }
                 }
                 std::thread::spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(2);
+                    let deadline = Instant::now() + Duration::from_millis(500);
                     while Instant::now() < deadline {
                         if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
                             return;
                         }
-                        std::thread::sleep(Duration::from_millis(50));
+                        std::thread::sleep(Duration::from_millis(25));
                     }
                     if let Some(pgid) = pgid {
                         // SAFETY: Force-killing the timed-out child process group.
@@ -479,28 +479,41 @@ pub fn launch_named(
     let mut child = command.spawn()?;
     let stderr = child.stderr.take().expect("stderr is piped");
     let child = Arc::new(Mutex::new(child));
+    let tail = Arc::new(Mutex::new(std::collections::VecDeque::new()));
+    let (stderr_tx, stderr_rx) = std::sync::mpsc::channel();
+    {
+        let tail = tail.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stderr)
+                .lines()
+                .map_while(Result::ok)
+            {
+                tracing::debug!("[{label}] {line}");
+                let mut guard = tail.lock().unwrap();
+                if guard.len() == LOG_TAIL {
+                    guard.pop_front();
+                }
+                guard.push_back(line);
+            }
+            let _ = stderr_tx.send(());
+        });
+    }
     let waiter = child.clone();
     std::thread::spawn(move || {
-        let mut tail = std::collections::VecDeque::new();
-        for line in std::io::BufReader::new(stderr)
-            .lines()
-            .map_while(Result::ok)
-        {
-            tracing::debug!("[{label}] {line}");
-            if tail.len() == LOG_TAIL {
-                tail.pop_front();
-            }
-            tail.push_back(line);
-        }
+        // Watch the child process directly instead of blocking on stderr EOF: AppImage FUSE
+        // helpers or background subprocesses can keep the stderr pipe open for many seconds
+        // after the emulator window has already closed.
         let code = loop {
             match waiter.lock().unwrap().try_wait() {
                 Ok(Some(status)) => break status.code(),
                 Ok(None) => {}
                 Err(_) => break None,
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(25));
         };
-        on_exit(code, tail.into());
+        let _ = stderr_rx.recv_timeout(Duration::from_millis(50));
+        let lines: Vec<String> = tail.lock().unwrap().iter().cloned().collect();
+        on_exit(code, lines);
     });
     Ok(Running {
         child,
@@ -794,5 +807,25 @@ mod tests {
             "paused external process must exit after terminate()"
         );
         let _ = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exit_is_not_blocked_by_grandchild_holding_stderr_open() {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        // Spawn a background grandchild that keeps stderr open for 5s, while the main process exits immediately.
+        cmd.args(["-c", "sleep 5 & exit 0"]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        let running = launch_named(cmd, "appimage-sim".into(), move |code, _| {
+            let _ = tx.send(code);
+        })
+        .unwrap();
+        let code = rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("on_exit must fire promptly without waiting for grandchild stderr EOF");
+        assert_eq!(code, Some(0));
+        assert!(start.elapsed() < Duration::from_secs(1));
+        running.terminate();
     }
 }

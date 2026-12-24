@@ -899,8 +899,11 @@ impl Controller {
         let mapped = ui
             .window()
             .with_winit_window(|w| {
-                w.set_minimized(false);
-                w.focus_window();
+                if want_fullscreen {
+                    w.set_fullscreen(Some(
+                        slint::winit_030::winit::window::Fullscreen::Borderless(None),
+                    ));
+                }
                 w.request_redraw();
             })
             .is_some();
@@ -919,13 +922,19 @@ impl Controller {
         }
         self.re_presenting.set(false);
         // Nudge winit directly after GNOME/KWin finishes the fullscreen configure so
-        // Slint's pending_redraw latch can never stall frame presentation.
+        // frame presentation and fullscreen state stay crisp.
         for delay_ms in [100u64, 250u64] {
             let weak = ui.as_weak();
             Timer::single_shot(Duration::from_millis(delay_ms), move || {
                 if let Some(ui) = weak.upgrade() {
-                    ui.window()
-                        .with_winit_window(slint::winit_030::winit::window::Window::request_redraw);
+                    ui.window().with_winit_window(|w| {
+                        if want_fullscreen && w.fullscreen().is_none() {
+                            w.set_fullscreen(Some(
+                                slint::winit_030::winit::window::Fullscreen::Borderless(None),
+                            ));
+                        }
+                        w.request_redraw();
+                    });
                 }
             });
         }
