@@ -841,14 +841,46 @@ impl Controller {
         }
     }
 
-    fn raise_main_window(&self) {
-        if let Some(ui) = self.ui() {
-            let _ = ui.show();
-            ui.window()
-                .with_winit_window(slint::winit_030::winit::window::Window::focus_window);
-            if self.prefs.get().console_mode {
-                ui.window().set_fullscreen(true);
+    pub(super) fn raise_main_window(&self) {
+        let Some(ui) = self.ui() else { return };
+        let want_fullscreen = self.prefs.get().console_mode || ui.window().is_fullscreen();
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            // Wayland compositors (especially GNOME Mutter) refuse to focus an already-mapped
+            // background window. Destroying and re-mapping the toplevel gives RommFC a fresh
+            // surface so the compositor raises and focuses it cleanly once the emulator exits.
+            if want_fullscreen {
+                ui.window().set_fullscreen(false);
             }
+            let _ = ui.hide();
+            let weak = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(60), move || {
+                let Some(ui) = weak.upgrade() else { return };
+                let _ = ui.show();
+                if want_fullscreen {
+                    ui.window().set_fullscreen(true);
+                }
+                ui.window().with_winit_window(|w| {
+                    w.set_minimized(false);
+                    w.focus_window();
+                });
+                if want_fullscreen {
+                    let weak2 = ui.as_weak();
+                    Timer::single_shot(Duration::from_millis(80), move || {
+                        if let Some(ui) = weak2.upgrade() {
+                            ui.window().set_fullscreen(true);
+                        }
+                    });
+                }
+            });
+            return;
+        }
+        let _ = ui.show();
+        ui.window().with_winit_window(|w| {
+            w.set_minimized(false);
+            w.focus_window();
+        });
+        if want_fullscreen {
+            ui.window().set_fullscreen(true);
         }
     }
 
@@ -860,17 +892,29 @@ impl Controller {
         match action {
             QuickAction::Resume => self.close_quick_menu(true),
             QuickAction::CloseGame => {
+                let is_external = matches!(
+                    self.running.borrow().as_ref(),
+                    Some(crate::play::RunningGame::External(_))
+                );
                 self.close_quick_menu(false);
                 self.close_running_game();
-                self.raise_main_window();
+                if !is_external {
+                    self.raise_main_window();
+                }
             }
             QuickAction::Library => {
+                let is_external = matches!(
+                    self.running.borrow().as_ref(),
+                    Some(crate::play::RunningGame::External(_))
+                );
                 self.close_quick_menu(false);
                 if self.running.borrow().is_some() {
                     self.close_running_game();
                 }
                 self.back_to_library();
-                self.raise_main_window();
+                if !is_external {
+                    self.raise_main_window();
+                }
             }
             QuickAction::Settings => {
                 self.close_quick_menu(true);

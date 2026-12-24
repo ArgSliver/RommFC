@@ -402,6 +402,7 @@ pub fn run(console_mode_override: Option<bool>) -> anyhow::Result<Option<std::pa
             return slint::CloseRequestResponse::KeepWindowShown;
         }
         with_controller(|c| c.save_session());
+        let _ = slint::quit_event_loop();
         slint::CloseRequestResponse::HideWindow
     });
     fn quit_asked() -> bool {
@@ -444,7 +445,7 @@ pub fn run(console_mode_override: Option<bool>) -> anyhow::Result<Option<std::pa
             }
         }
     });
-    slint::run_event_loop()?;
+    slint::run_event_loop_until_quit()?;
     controller.save_session();
     ui.hide()?;
     CONTROLLER.with(|c| c.borrow_mut().take());

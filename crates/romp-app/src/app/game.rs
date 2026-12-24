@@ -1380,6 +1380,9 @@ impl Controller {
                     .to_string(),
             );
         }
+        if !self.quitting.get() {
+            self.raise_main_window();
+        }
     }
 
     fn refresh_version_controls(&self, id: i64) {
