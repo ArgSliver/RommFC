@@ -1,14 +1,7 @@
 name: Translations
 
-# Sends new strings to Crowdin, and brings its translations back as a pull request.
+# Optional manual Crowdin sync (disabled on push/schedule in this fork).
 on:
-  push:
-    branches: [main]
-    paths:
-      - crates/romp-app/translations/*.pot
-      - crowdin.yml
-  schedule:
-    - cron: "17 4 * * *"
   workflow_dispatch:
 
 concurrency:

@@ -47,5 +47,5 @@ jobs:
           gh release create nightly dist/* \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "Nightly" \
-            --notes "Latest build of main, from ${GITHUB_SHA::7}. Not signed or notarized: the first time, on macOS right-click Romp and choose Open, and on Windows choose More info, then Run anyway."
+            --title "RommFC Nightly (Linux)" \
+            --notes "Latest Linux build of RommFC from ${GITHUB_SHA::7} (AppImage, .deb, .rpm, and tarball)."

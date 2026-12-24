@@ -41,6 +41,10 @@ impl Controller {
     }
 
     fn nav_tick(&self) {
+        if self.re_presenting.get() {
+            self.nav_repeat.borrow_mut().update(0, DPAD, Instant::now());
+            return;
+        }
         let running_core = matches!(
             self.running.borrow().as_ref(),
             Some(crate::play::RunningGame::Core(_))
@@ -96,9 +100,17 @@ impl Controller {
             .nav_repeat
             .borrow_mut()
             .update(buttons, DPAD, Instant::now());
+        let mut handled = false;
         for (button, _) in BUTTONS {
             if pressed & 1 << button != 0 {
                 self.nav_button(button);
+                handled = true;
+            }
+        }
+        if handled && !running_external {
+            if let Some(ui) = self.ui() {
+                ui.window()
+                    .with_winit_window(slint::winit_030::winit::window::Window::request_redraw);
             }
         }
     }
@@ -845,6 +857,9 @@ impl Controller {
         let Some(ui) = self.ui() else { return };
         let want_fullscreen = self.prefs.get().console_mode || ui.window().is_fullscreen();
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            if self.re_presenting.replace(true) {
+                return;
+            }
             // Wayland compositors (especially GNOME Mutter) refuse to focus an already-mapped
             // background window. Destroying and re-mapping the toplevel gives RommFC a fresh
             // surface so the compositor raises and focuses it cleanly once the emulator exits.
@@ -853,24 +868,15 @@ impl Controller {
             }
             let _ = ui.hide();
             let weak = ui.as_weak();
-            Timer::single_shot(Duration::from_millis(60), move || {
-                let Some(ui) = weak.upgrade() else { return };
+            Timer::single_shot(Duration::from_millis(50), move || {
+                let Some(ui) = weak.upgrade() else {
+                    with_controller(|c| c.re_presenting.set(false));
+                    return;
+                };
                 let _ = ui.show();
-                if want_fullscreen {
-                    ui.window().set_fullscreen(true);
-                }
-                ui.window().with_winit_window(|w| {
-                    w.set_minimized(false);
-                    w.focus_window();
+                Timer::single_shot(Duration::from_millis(25), move || {
+                    with_controller(|c| c.finish_wayland_present(want_fullscreen, 20));
                 });
-                if want_fullscreen {
-                    let weak2 = ui.as_weak();
-                    Timer::single_shot(Duration::from_millis(80), move || {
-                        if let Some(ui) = weak2.upgrade() {
-                            ui.window().set_fullscreen(true);
-                        }
-                    });
-                }
             });
             return;
         }
@@ -878,9 +884,50 @@ impl Controller {
         ui.window().with_winit_window(|w| {
             w.set_minimized(false);
             w.focus_window();
+            w.request_redraw();
         });
         if want_fullscreen {
             ui.window().set_fullscreen(true);
+        }
+    }
+
+    fn finish_wayland_present(&self, want_fullscreen: bool, retries: u8) {
+        let Some(ui) = self.ui() else {
+            self.re_presenting.set(false);
+            return;
+        };
+        let mapped = ui
+            .window()
+            .with_winit_window(|w| {
+                w.set_minimized(false);
+                w.focus_window();
+                w.request_redraw();
+            })
+            .is_some();
+        if !mapped {
+            if retries > 0 {
+                Timer::single_shot(Duration::from_millis(25), move || {
+                    with_controller(|c| c.finish_wayland_present(want_fullscreen, retries - 1));
+                });
+            } else {
+                self.re_presenting.set(false);
+            }
+            return;
+        }
+        if want_fullscreen {
+            ui.window().set_fullscreen(true);
+        }
+        self.re_presenting.set(false);
+        // Nudge winit directly after GNOME/KWin finishes the fullscreen configure so
+        // Slint's pending_redraw latch can never stall frame presentation.
+        for delay_ms in [100u64, 250u64] {
+            let weak = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(delay_ms), move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.window()
+                        .with_winit_window(slint::winit_030::winit::window::Window::request_redraw);
+                }
+            });
         }
     }
 

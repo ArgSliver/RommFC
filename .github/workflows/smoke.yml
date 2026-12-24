@@ -14,10 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            os: macos-latest
-            cores: apple/osx/arm64
-            library: dylib
           # A bare container of the oldest supported Ubuntu, so the AppImage can't lean on a
           # library the runner happens to have.
           - name: Linux AppImage
@@ -48,10 +44,6 @@ jobs:
             package: rpm-opensuse
             cores: linux/x86_64
             library: so
-          - name: Windows
-            os: windows-latest
-            cores: windows/x86_64
-            library: dll
     uses: ./.github/workflows/smoke-package.yml
     permissions:
       contents: read
