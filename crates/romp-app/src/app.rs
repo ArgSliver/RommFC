@@ -385,7 +385,7 @@ pub fn run(console_mode_override: Option<bool>) -> anyhow::Result<Option<std::pa
     ui.set_rows(ModelRc::from(controller.library.borrow().rows.clone()));
     CONTROLLER.with(|c| *c.borrow_mut() = Some(controller.clone()));
     controller.wire(&ui);
-    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_app_version(env!("ROMMFC_VERSION").into());
     ui.set_about_licenses(ModelRc::new(VecModel::from(
         crate::licenses::notices()
             .into_iter()

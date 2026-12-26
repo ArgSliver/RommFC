@@ -45,6 +45,21 @@ fn detect_github_repo() -> String {
     String::new()
 }
 
+fn detect_version() -> String {
+    let fallback = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    std::env::var("ROMMFC_VERSION")
+        .ok()
+        .map(|v| v.trim().trim_start_matches('v').to_string())
+        .filter(|v| {
+            let mut parts = v.split('.');
+            parts.next().and_then(|p| p.parse::<u64>().ok()).is_some()
+                && parts.next().and_then(|p| p.parse::<u64>().ok()).is_some()
+                && parts.next().and_then(|p| p.parse::<u64>().ok()).is_some()
+                && parts.next().is_none()
+        })
+        .unwrap_or(fallback)
+}
+
 fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent".into())
@@ -53,10 +68,12 @@ fn main() {
     slint_build::compile_with_config("ui/main.slint", config).expect("compile slint ui");
     println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=GITHUB_REPOSITORY");
+    println!("cargo:rerun-if-env-changed=ROMMFC_VERSION");
     println!(
         "cargo:rustc-env=ROMMFC_GITHUB_REPO={}",
         detect_github_repo()
     );
+    println!("cargo:rustc-env=ROMMFC_VERSION={}", detect_version());
     #[cfg(windows)]
     winresource::WindowsResource::new()
         .set_icon("assets/icon.ico")

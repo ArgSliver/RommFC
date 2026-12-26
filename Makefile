@@ -78,7 +78,7 @@ endef
 .PHONY: check file-sizes fmt-check clippy test deny typos workflows translation-tools translations translations-check pseudo release-notes update-rcheevos
 
 build:
-	cargo build --release --locked
+	ROMMFC_VERSION=$(RELEASE) cargo build --release --locked
 
 $(MOLTENVK_TAR):
 	mkdir -p $(dir $@)
@@ -173,6 +173,7 @@ dist-macos: app
 	$(zip_app)
 
 ROMMFC_HOMEPAGE := $(if $(APPIMAGE_REPO),https://github.com/$(APPIMAGE_REPO),https://romm.app)
+PKG_VERSION := $(if $(filter nightly,$(RELEASE)),$(CARGO_VERSION),$(RELEASE))
 
 appimage: build $(APPIMAGETOOL) $(APPIMAGE_RUNTIME)
 	rm -rf $(APPDIR) $(APPIMAGE)
@@ -180,8 +181,8 @@ appimage: build $(APPIMAGETOOL) $(APPIMAGE_RUNTIME)
 	cp $(BIN)/romp $(APPDIR)/usr/bin/rommfc
 	cp $(BIN)/romp-runner $(APPDIR)/usr/bin/
 	cp -R crates/romp-app/shaders $(APPDIR)/usr/bin/
-	cp packaging/linux/rommfc.desktop $(APPDIR)/
-	cp packaging/linux/rommfc.desktop $(APPDIR)/usr/share/applications/
+	sed '/^Name=RommFC$$/a X-AppImage-Version=$(RELEASE)' packaging/linux/rommfc.desktop > $(APPDIR)/rommfc.desktop
+	cp $(APPDIR)/rommfc.desktop $(APPDIR)/usr/share/applications/rommfc.desktop
 	cp packaging/linux/$(BUNDLE_ID).metainfo.xml $(APPDIR)/usr/share/metainfo/
 	appstreamcli validate --no-net $(APPDIR)/usr/share/metainfo/$(BUNDLE_ID).metainfo.xml
 	cp packaging/linux/rommfc.png $(APPDIR)/
@@ -202,7 +203,7 @@ appimage: build $(APPIMAGETOOL) $(APPIMAGE_RUNTIME)
 
 packages: build $(NFPM)
 	for packager in deb rpm; do \
-		ROMP_VERSION=$(CARGO_VERSION) ROMMFC_HOMEPAGE=$(ROMMFC_HOMEPAGE) $(NFPM) package --config packaging/linux/nfpm.yaml \
+		ROMP_VERSION=$(PKG_VERSION) ROMMFC_HOMEPAGE=$(ROMMFC_HOMEPAGE) $(NFPM) package --config packaging/linux/nfpm.yaml \
 			--packager $$packager --target $(PACKAGE).$$packager || exit 1; \
 		(cd $(DIST) && $(SHA512) $(notdir $(PACKAGE)).$$packager > $(notdir $(PACKAGE)).$$packager.sha512) || exit 1; \
 	done

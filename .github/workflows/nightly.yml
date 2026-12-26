@@ -1,4 +1,4 @@
-name: Nightly
+name: Release (Linux)
 
 on:
   push:
@@ -6,21 +6,42 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: nightly
+  group: release-main
   cancel-in-progress: true
 
 permissions: {}
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: resolve
+        name: Compute next release version
+        run: |
+          base=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\..*"/\1/p' Cargo.toml | head -n 1)
+          version="${base}.${GITHUB_RUN_NUMBER}"
+          tag="v${version}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     uses: ./.github/workflows/build.yml
     permissions:
       contents: read
     with:
-      version: nightly
+      version: ${{ needs.version.outputs.tag }}
 
   # Beside publishing, not before it: a core that stops playing shows as a failed run, and the
-  # nightly is still there to try it with.
+  # release is still there to try it with.
   smoke:
     needs: build
     uses: ./.github/workflows/smoke.yml
@@ -28,7 +49,7 @@ jobs:
       contents: read
 
   publish:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -38,14 +59,17 @@ jobs:
           pattern: romp-*
           path: dist
           merge-multiple: true
-      - name: Replace the nightly release
+      - name: Publish Linux release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
+          # Remove any leftover rolling 'nightly' pre-release so Latest is clean.
           gh release delete nightly --yes --cleanup-tag || true
-          gh release create nightly dist/* \
-            --prerelease \
+          gh release create "$RELEASE_TAG" dist/* \
+            --latest \
             --target "$GITHUB_SHA" \
-            --title "RommFC Nightly (Linux)" \
-            --notes "Latest Linux build of RommFC from ${GITHUB_SHA::7} (AppImage, .deb, .rpm, and tarball)."
+            --title "RommFC $RELEASE_VERSION (Linux)" \
+            --generate-notes

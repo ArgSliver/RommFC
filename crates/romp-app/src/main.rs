@@ -128,7 +128,7 @@ fn main() -> anyhow::Result<()> {
         .init();
     tracing::info!(
         "RommFC {} on {} {}",
-        env!("CARGO_PKG_VERSION"),
+        env!("ROMMFC_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
     );

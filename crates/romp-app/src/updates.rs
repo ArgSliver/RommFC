@@ -213,7 +213,7 @@ pub fn current_version() -> String {
     if let Ok(pretend) = std::env::var("ROMP_PRETEND_VERSION") {
         return pretend;
     }
-    env!("CARGO_PKG_VERSION").to_string()
+    env!("ROMMFC_VERSION").to_string()
 }
 
 /// Whether Homebrew installed RomP, which then updates it with `brew upgrade`.
@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn this_build_reports_its_own_version() {
-        assert_eq!(current_version(), env!("CARGO_PKG_VERSION"));
+        assert_eq!(current_version(), env!("ROMMFC_VERSION"));
     }
 
     #[tokio::test]
