@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.rompemu.romp</id>
+  <id>io.github.rommfc.rommfc</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>RommFC</name>
@@ -18,9 +18,9 @@
       <li>Automatic ROM downloads, BIOS fetching, cloud save sync, and RetroAchievements</li>
     </ul>
   </description>
-  <launchable type="desktop-id">romp.desktop</launchable>
+  <launchable type="desktop-id">rommfc.desktop</launchable>
   <provides>
-    <binary>romp</binary>
+    <binary>rommfc</binary>
   </provides>
   <categories>
     <category>Game</category>

@@ -87,7 +87,7 @@ jobs:
                 chmod +x dist/*.AppImage
                 echo "ROMP=$(ls "$PWD"/dist/*.AppImage)" >> "$GITHUB_ENV"
               else
-                echo "ROMP=/usr/bin/romp" >> "$GITHUB_ENV"
+                echo "ROMP=/usr/bin/rommfc" >> "$GITHUB_ENV"
               fi
               ;;
             Windows)

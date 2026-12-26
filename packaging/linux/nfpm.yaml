@@ -1,47 +1,47 @@
-# The .deb and .rpm, built by `make packages` from the release binaries. RomP finds romp-runner
-# and its shaders beside the program, so everything goes in /opt/romp and the command links there.
-name: romp
+# The .deb and .rpm, built by `make packages` from the release binaries. RommFC finds romp-runner
+# and its shaders beside the program, so everything goes in /opt/rommfc and /usr/bin/rommfc links there.
+name: rommfc
 arch: amd64
 platform: linux
 version: ${ROMP_VERSION}
 section: games
 maintainer: RommFC
 description: RommFC (RomM Fullscreen/Controller) — Linux console launcher for your RomM library with bring-your-own emulators.
-homepage: https://github.com/RompEmu/RomP
+homepage: ${ROMMFC_HOMEPAGE}
 license: GPL-3.0-or-later
 
 contents:
   - src: target/release/romp
-    dst: /opt/romp/romp
+    dst: /opt/rommfc/rommfc
     file_info:
       mode: 0755
   - src: target/release/romp-runner
-    dst: /opt/romp/romp-runner
+    dst: /opt/rommfc/romp-runner
     file_info:
       mode: 0755
   - src: crates/romp-app/shaders
-    dst: /opt/romp/shaders
+    dst: /opt/rommfc/shaders
     type: tree
-  # Tells RomP's update check which download replaces it.
+  # Tells RommFC's update check which download replaces it.
   - src: packaging/linux/package/deb
-    dst: /opt/romp/package
+    dst: /opt/rommfc/package
     packager: deb
   - src: packaging/linux/package/rpm
-    dst: /opt/romp/package
+    dst: /opt/rommfc/package
     packager: rpm
-  - src: /opt/romp/romp
-    dst: /usr/bin/romp
+  - src: /opt/rommfc/rommfc
+    dst: /usr/bin/rommfc
     type: symlink
-  - src: packaging/linux/romp.desktop
-    dst: /usr/share/applications/romp.desktop
-  - src: packaging/linux/romp.png
-    dst: /usr/share/icons/hicolor/256x256/apps/romp.png
-  - src: packaging/linux/io.github.rompemu.romp.metainfo.xml
-    dst: /usr/share/metainfo/io.github.rompemu.romp.metainfo.xml
+  - src: packaging/linux/rommfc.desktop
+    dst: /usr/share/applications/rommfc.desktop
+  - src: packaging/linux/rommfc.png
+    dst: /usr/share/icons/hicolor/256x256/apps/rommfc.png
+  - src: packaging/linux/io.github.rommfc.rommfc.metainfo.xml
+    dst: /usr/share/metainfo/io.github.rommfc.rommfc.metainfo.xml
   - src: LICENSE
-    dst: /usr/share/doc/romp/LICENSE
+    dst: /usr/share/doc/rommfc/LICENSE
 
-# What RomP links to, and what winit loads when it opens a window on X11 or Wayland. Sound and
+# What RommFC links to, and what winit loads when it opens a window on X11 or Wayland. Sound and
 # Vulkan are only recommended: a game still plays without them.
 overrides:
   deb:

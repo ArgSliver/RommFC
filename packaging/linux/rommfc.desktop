@@ -2,12 +2,12 @@
 Type=Application
 Name=RommFC
 Comment=RomM Fullscreen/Controller — Linux console launcher for your RomM library
-Exec=romp
-Icon=romp
+Exec=rommfc
+Icon=rommfc
 Categories=Game;Emulator;
 Terminal=false
 Actions=console-mode;
 
 [Desktop Action console-mode]
 Name=Open in Console Mode
-Exec=romp --console
+Exec=rommfc --console

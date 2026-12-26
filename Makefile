@@ -5,7 +5,7 @@ ARCH := $(shell uname -m)
 
 DIST := dist
 BIN := target/release
-BUNDLE_ID := io.github.rompemu.romp
+BUNDLE_ID := io.github.rommfc.rommfc
 ICON := crates/romp-app/assets/icon-macos.png
 LIBUSB := 1.0.30
 LIBUSB_SHA256 := fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
@@ -172,24 +172,27 @@ dist: dist-$(PLATFORM)
 dist-macos: app
 	$(zip_app)
 
+ROMMFC_HOMEPAGE := $(if $(APPIMAGE_REPO),https://github.com/$(APPIMAGE_REPO),https://romm.app)
+
 appimage: build $(APPIMAGETOOL) $(APPIMAGE_RUNTIME)
 	rm -rf $(APPDIR) $(APPIMAGE)
 	mkdir -p $(APPDIR)/usr/bin $(APPDIR)/usr/lib $(APPDIR)/usr/share/applications $(APPDIR)/usr/share/metainfo $(APPDIR)/usr/share/icons/hicolor/256x256/apps
-	cp $(BIN)/romp $(BIN)/romp-runner $(APPDIR)/usr/bin/
+	cp $(BIN)/romp $(APPDIR)/usr/bin/rommfc
+	cp $(BIN)/romp-runner $(APPDIR)/usr/bin/
 	cp -R crates/romp-app/shaders $(APPDIR)/usr/bin/
-	cp packaging/linux/romp.desktop $(APPDIR)/
-	cp packaging/linux/romp.desktop $(APPDIR)/usr/share/applications/
+	cp packaging/linux/rommfc.desktop $(APPDIR)/
+	cp packaging/linux/rommfc.desktop $(APPDIR)/usr/share/applications/
 	cp packaging/linux/$(BUNDLE_ID).metainfo.xml $(APPDIR)/usr/share/metainfo/
 	appstreamcli validate --no-net $(APPDIR)/usr/share/metainfo/$(BUNDLE_ID).metainfo.xml
-	cp packaging/linux/romp.png $(APPDIR)/
-	cp packaging/linux/romp.png $(APPDIR)/usr/share/icons/hicolor/256x256/apps/
+	cp packaging/linux/rommfc.png $(APPDIR)/
+	cp packaging/linux/rommfc.png $(APPDIR)/usr/share/icons/hicolor/256x256/apps/
 	cp -L $(addprefix $(LINUX_LIBDIR)/,$(APPIMAGE_LIBS)) $(APPDIR)/usr/lib/
-	patchelf --set-rpath '$$ORIGIN/../lib' $(APPDIR)/usr/bin/romp
+	patchelf --set-rpath '$$ORIGIN/../lib' $(APPDIR)/usr/bin/rommfc
 	patchelf --set-rpath '$$ORIGIN' $(addprefix $(APPDIR)/usr/lib/,$(APPIMAGE_LIBS))
 	for pkg in $(APPIMAGE_LIB_PACKAGES); do \
 		mkdir -p $(APPDIR)/usr/share/doc/$$pkg && cp /usr/share/doc/$$pkg/copyright $(APPDIR)/usr/share/doc/$$pkg/ || exit 1; \
 	done
-	ln -s usr/bin/romp $(APPDIR)/AppRun
+	ln -s usr/bin/rommfc $(APPDIR)/AppRun
 # zsyncmake writes the .zsync file to the current folder.
 	cd $(DIST) && ARCH=$(ARCH) $(abspath $(APPIMAGETOOL)) --runtime-file $(abspath $(APPIMAGE_RUNTIME)) \
 		$(if $(APPIMAGE_UPDATE),--updateinformation '$(APPIMAGE_UPDATE)') $(notdir $(APPDIR)) $(notdir $(APPIMAGE))
@@ -199,7 +202,7 @@ appimage: build $(APPIMAGETOOL) $(APPIMAGE_RUNTIME)
 
 packages: build $(NFPM)
 	for packager in deb rpm; do \
-		ROMP_VERSION=$(CARGO_VERSION) $(NFPM) package --config packaging/linux/nfpm.yaml \
+		ROMP_VERSION=$(CARGO_VERSION) ROMMFC_HOMEPAGE=$(ROMMFC_HOMEPAGE) $(NFPM) package --config packaging/linux/nfpm.yaml \
 			--packager $$packager --target $(PACKAGE).$$packager || exit 1; \
 		(cd $(DIST) && $(SHA512) $(notdir $(PACKAGE)).$$packager > $(notdir $(PACKAGE)).$$packager.sha512) || exit 1; \
 	done
@@ -217,7 +220,8 @@ glibc-check:
 dist-linux: appimage packages
 	rm -rf $(DIST)/$(LINUX_NAME) $(LINUX_TAR)
 	mkdir -p $(DIST)/$(LINUX_NAME)
-	cp $(BIN)/romp $(BIN)/romp-runner README.md LICENSE $(DIST)/$(LINUX_NAME)/
+	cp $(BIN)/romp $(DIST)/$(LINUX_NAME)/rommfc
+	cp $(BIN)/romp-runner README.md LICENSE $(DIST)/$(LINUX_NAME)/
 	cp -R crates/romp-app/shaders $(DIST)/$(LINUX_NAME)/
 	tar -czf $(LINUX_TAR) -C $(DIST) $(LINUX_NAME)
 	rm -rf $(DIST)/$(LINUX_NAME)
