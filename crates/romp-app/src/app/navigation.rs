@@ -41,7 +41,8 @@ impl Controller {
     }
 
     fn nav_tick(&self) {
-        if self.re_presenting.get() {
+        if self.re_presenting.get() || self.menu_combo_capturing.get() {
+            self.menu_combo.set(false);
             self.nav_repeat.borrow_mut().update(0, DPAD, Instant::now());
             return;
         }
@@ -119,6 +120,7 @@ impl Controller {
         let Some(ui) = self.ui() else { return };
         let console_mode = self.prefs.get().console_mode;
         let effective_family = family.or_else(|| console_mode.then_some(Family::Xbox));
+        let menu_combo = self.mappings.borrow().menu_combo();
         let hints = match effective_family {
             Some(family)
                 if !ui.get_dialog_open() && !ui.get_remap_open() && !ui.get_quick_menu_open() =>
@@ -129,6 +131,7 @@ impl Controller {
                     shoulder_menu(&ui),
                     console_mode,
                     ui.get_game_needs_emulator(),
+                    &menu_combo,
                 )
             }
             _ => Vec::new(),
@@ -165,6 +168,12 @@ impl Controller {
 
     /// Keyboard shortcuts routed from Slint for Console Mode and quick navigation.
     pub(super) fn nav_key_action(&self, action: &str) {
+        if self.menu_combo_capturing.get() {
+            if action == "back" {
+                self.cancel_menu_combo_capture();
+            }
+            return;
+        }
         match action {
             "toggle-console" => self.set_console_mode(!self.prefs.get().console_mode),
             "quick-menu" => self.toggle_quick_menu(None),
@@ -380,6 +389,7 @@ impl Controller {
     fn settings_row_count(&self, ui: &crate::AppWindow) -> i32 {
         match ui.get_settings_section() {
             0 => GENERAL_SETTINGS_ROWS,
+            2 => 3,
             4 => ui.get_settings_consoles().row_count() as i32,
             5 => ui.get_settings_looks().row_count() as i32,
             _ => 0,
@@ -451,6 +461,31 @@ impl Controller {
                 }
                 self.prefs_changed();
             }
+            2 => match focus {
+                0 => {
+                    ui.set_pref_nintendo_labels(!ui.get_pref_nintendo_labels());
+                    self.controller_options_changed();
+                }
+                1 => {
+                    ui.set_pref_stick_dpad(!ui.get_pref_stick_dpad());
+                    self.controller_options_changed();
+                }
+                2 => {
+                    let count = super::settings::MENU_COMBO_PRESETS.len() as i32;
+                    let current = ui.get_pref_menu_combo_index();
+                    let next = if current >= count {
+                        if delta > 0 {
+                            0
+                        } else {
+                            count - 1
+                        }
+                    } else {
+                        (current + delta).rem_euclid(count)
+                    };
+                    self.menu_combo_preset_changed(next);
+                }
+                _ => {}
+            },
             4 => {
                 let consoles = ui.get_settings_consoles();
                 let Some(group) = consoles.row_data(focus as usize) else {
@@ -484,6 +519,10 @@ impl Controller {
         let focus = self.settings_focus.get();
         if focus < 0 {
             self.step_settings_focus(0);
+            return;
+        }
+        if ui.get_settings_section() == 2 && focus == 2 {
+            self.toggle_menu_combo_capture();
             return;
         }
         if ui.get_settings_section() == 4 {
@@ -562,9 +601,9 @@ impl Controller {
         }
     }
 
-    fn guide_footer(family: Option<Family>) -> String {
-        let guide = translate(family.map_or("Guide", |f| crate::pad_labels::name(f, Button::Mode)));
-        format!("{guide} opens this menu")
+    fn guide_footer(&self, family: Option<Family>) -> String {
+        let combo = self.mappings.borrow().menu_combo();
+        guide_footer_text(family, &combo)
     }
 
     fn open_quick_menu(&self, family: Option<Family>) {
@@ -795,7 +834,7 @@ impl Controller {
         } else {
             translate("Desktop Mode")
         };
-        let footer = Self::guide_footer(family);
+        let footer = self.guide_footer(family);
         (title, status, footer, specs, focus)
     }
 
@@ -1042,15 +1081,30 @@ fn version_step(button: u32, index: i32, count: usize) -> Option<usize> {
 /// The buttons in a hint and what pressing them does.
 pub(super) type Hint = (Vec<Badge>, &'static str);
 
+fn guide_footer_text(family: Option<Family>, combo: &[Button]) -> String {
+    let label = if combo.is_empty() {
+        translate(family.map_or("Guide", |f| crate::pad_labels::name(f, Button::Mode)))
+    } else {
+        super::settings::short_combo_name(family.unwrap_or(Family::Xbox), combo)
+    };
+    format!("{label} opens this menu")
+}
+
 fn hints(
     screen: i32,
     family: Family,
     menu: Option<Menu>,
     console_mode: bool,
     needs_emulator: bool,
+    menu_combo: &[Button],
 ) -> Vec<Hint> {
     let key = |button: Button| badge(family, button);
     let shoulders = vec![key(Button::LeftTrigger), key(Button::RightTrigger)];
+    let quick_menu = if menu_combo.is_empty() {
+        vec![key(Button::Mode)]
+    } else {
+        menu_combo.iter().copied().map(key).collect()
+    };
     match screen {
         SCREEN_LIBRARY => vec![
             (
@@ -1068,7 +1122,7 @@ fn hints(
                     gettext_noop!("Console mode")
                 },
             ),
-            (vec![key(Button::Mode)], gettext_noop!("Quick menu")),
+            (quick_menu, gettext_noop!("Quick menu")),
             (vec![key(Button::Start)], gettext_noop!("Settings")),
         ],
         SCREEN_GAME => [
@@ -1090,7 +1144,7 @@ fn hints(
                 Menu::Versions => (shoulders.clone(), gettext_noop!("Change version")),
                 Menu::Files => (shoulders.clone(), gettext_noop!("Change file")),
             }),
-            Some((vec![key(Button::Mode)], gettext_noop!("Quick menu"))),
+            Some((quick_menu, gettext_noop!("Quick menu"))),
             Some((vec![key(family.back())], gettext_noop!("Back"))),
         ]
         .into_iter()
@@ -1155,7 +1209,7 @@ mod tests {
 
     #[test]
     fn hints_name_the_buttons_of_the_controller_in_use() {
-        let library = hints(SCREEN_LIBRARY, Family::Xbox, None, false, false);
+        let library = hints(SCREEN_LIBRARY, Family::Xbox, None, false, false, &[]);
         assert_eq!(library[1], (vec![Badge::Text("A")], "Open"));
         assert_eq!(
             library[2],
@@ -1163,16 +1217,36 @@ mod tests {
         );
         assert_eq!(library[3], (vec![Badge::Text("X")], "Surprise me"));
         assert_eq!(library[4].1, "Console mode");
-        assert_eq!(library[5].1, "Quick menu");
-        let console_library = hints(SCREEN_LIBRARY, Family::Xbox, None, true, false);
+        assert_eq!(library[5], (vec![Badge::Text("Xbox")], "Quick menu"));
+        let custom = hints(
+            SCREEN_LIBRARY,
+            Family::Xbox,
+            None,
+            true,
+            false,
+            &[Button::LeftThumb, Button::RightThumb],
+        );
+        assert_eq!(
+            custom[5],
+            (vec![Badge::Text("LS"), Badge::Text("RS")], "Quick menu")
+        );
+        assert_eq!(
+            guide_footer_text(Some(Family::Xbox), &[Button::LeftThumb, Button::RightThumb]),
+            "LS + RS opens this menu"
+        );
+        assert_eq!(
+            guide_footer_text(Some(Family::Ps5), &[Button::LeftThumb, Button::RightThumb]),
+            "L3 + R3 opens this menu"
+        );
+        let console_library = hints(SCREEN_LIBRARY, Family::Xbox, None, true, false, &[]);
         assert_eq!(console_library[4].1, "Desktop mode");
-        let game = hints(SCREEN_GAME, Family::Ps5, None, false, false);
+        let game = hints(SCREEN_GAME, Family::Ps5, None, false, false, &[]);
         assert_eq!(game[0], (vec![Badge::Text("D-pad")], "Move / Scroll"));
         assert_eq!(game[1], (vec![Badge::Shape(Shape::Cross)], "Select"));
         assert_eq!(game[4].1, "Quick menu");
         assert_eq!(game[5], (vec![Badge::Shape(Shape::Circle)], "Back"));
         assert_eq!(game.len(), 6);
-        let unconfigured = hints(SCREEN_GAME, Family::Xbox, None, false, true);
+        let unconfigured = hints(SCREEN_GAME, Family::Xbox, None, false, true, &[]);
         assert_eq!(unconfigured[1].1, "Choose emulator");
         let versioned = hints(
             SCREEN_GAME,
@@ -1180,15 +1254,23 @@ mod tests {
             Some(Menu::Versions),
             false,
             false,
+            &[],
         );
         assert_eq!(
             versioned[4],
             (vec![Badge::Text("LB"), Badge::Text("RB")], "Change version")
         );
         assert_eq!(versioned[6], (vec![Badge::Text("B")], "Back"));
-        let files = hints(SCREEN_GAME, Family::Xbox, Some(Menu::Files), false, false);
+        let files = hints(
+            SCREEN_GAME,
+            Family::Xbox,
+            Some(Menu::Files),
+            false,
+            false,
+            &[],
+        );
         assert_eq!(files[4].1, "Change file");
-        let settings = hints(SCREEN_SETTINGS, Family::Nintendo, None, false, false);
+        let settings = hints(SCREEN_SETTINGS, Family::Nintendo, None, false, false, &[]);
         assert_eq!(settings[3], (vec![Badge::Text("B")], "Back"));
     }
 

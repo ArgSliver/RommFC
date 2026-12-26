@@ -770,6 +770,10 @@ impl Mappings {
         true
     }
 
+    pub fn clear_menu_combo(&mut self) {
+        self.menu_combo.clear();
+    }
+
     pub fn pad_button(&self, model: &str, button: u32) -> Button {
         self.pads
             .get(model)
@@ -1571,6 +1575,9 @@ mod tests {
         let saved = Mappings::from_json(Some(&m.to_json()));
         assert_eq!(saved.menu_combo(), [Button::LeftThumb, Button::RightThumb]);
 
+        m.clear_menu_combo();
+        assert!(m.menu_combo().is_empty());
+        assert!(m.set_menu_combo(&[Button::LeftThumb, Button::RightThumb]));
         m.reset_hotkeys();
         assert!(m.menu_combo().is_empty());
     }

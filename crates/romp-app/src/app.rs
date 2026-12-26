@@ -195,6 +195,7 @@ struct Controller {
     remap_device: RefCell<Option<String>>,
     remap_waiting: Cell<Option<u32>>,
     menu_combo_capture: RefCell<settings::MenuComboCapture>,
+    menu_combo_capturing: Cell<bool>,
     remap_console: RefCell<Option<String>>,
     remap_consoles: RefCell<Vec<(String, String)>>,
     remap_console_query: RefCell<String>,
@@ -365,6 +366,7 @@ pub fn run(console_mode_override: Option<bool>) -> anyhow::Result<Option<std::pa
         remap_device: RefCell::new(None),
         remap_waiting: Cell::new(None),
         menu_combo_capture: RefCell::default(),
+        menu_combo_capturing: Cell::new(false),
         remap_console: RefCell::new(None),
         remap_consoles: RefCell::new(Vec::new()),
         remap_console_query: RefCell::new(String::new()),
@@ -560,6 +562,10 @@ impl Controller {
         ui.on_pico8_emulator_changed(|index| with_controller(|c| c.set_plays_in_pico8(index == 1)));
         ui.on_prefs_changed(|| with_controller(|c| c.prefs_changed()));
         ui.on_controller_options_changed(|| with_controller(|c| c.controller_options_changed()));
+        ui.on_menu_combo_preset_changed(|i| {
+            with_controller(|c| c.menu_combo_preset_changed(i));
+        });
+        ui.on_menu_combo_record(|| with_controller(|c| c.toggle_menu_combo_capture()));
         ui.on_customize(|device| with_controller(|c| c.customize(device.to_string())));
         ui.on_remap_pick(|i| with_controller(|c| c.remap_pick(i)));
         ui.on_remap_key(|text, m| {

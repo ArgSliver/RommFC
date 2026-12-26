@@ -118,6 +118,7 @@ RomP's **Guide** button (<kbd>PS</kbd> / <kbd>Xbox</kbd> / <kbd>Home</kbd>, or <
 - **Inside built-in libretro cores:** opens RomP's native in-game menu (Resume, Pause, Restart, Save states, Look, Volume, Controllers, Quit game).
 - **Over external emulators (Eden, Ryujinx, Cemu, Dolphin, PCSX2, etc.):** pauses the emulator process cleanly so controller inputs never bleed through, and pops up a matching controller-driven menu to **Resume**, **Quit game**, return **Back to RommFC**, open **Settings**, toggle **Desktop / Console Mode**, or **Quit RommFC**.
 - **Inside RommFC menus:** opens the quick menu overlay directly (or press <kbd>F10</kbd> on keyboard).
+- **Steam Big Picture / Gamescope friendly:** Remap **Home / Menu button** directly in **Settings → Players → Controller options** (pick presets like <kbd>LS</kbd>+<kbd>RS</kbd> / <kbd>L3</kbd>+<kbd>R3</kbd>, <kbd>View</kbd>+<kbd>Menu</kbd> without Guide, <kbd>LB</kbd>+<kbd>RB</kbd>, or click **Record…** for any custom 2–3 button combo) so RommFC never conflicts with Steam's Guide button.
 
 ### 4. High-Contrast Controller Navigation
 - **Library:** Browse covers with D-pad / Left Stick, switch consoles with <kbd>LB</kbd> / <kbd>RB</kbd>, pick a random game with <kbd>X</kbd> / <kbd>Square</kbd>, toggle Console Mode with <kbd>View</kbd> / <kbd>Share</kbd>, and spot your selection immediately with a bright double-ring cursor glow.

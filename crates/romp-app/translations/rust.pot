@@ -570,8 +570,44 @@ msgstr ""
 msgid "Controller"
 msgstr ""
 
+#: crates/romp-app/src/app/settings.rs
+msgid "Default ({0})"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "{0} (Both sticks)"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "{0} (No {1})"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Custom: {0}"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Hold 2 or 3 controller buttons together, then let go…"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Opens the RommFC menu in games and menus. Change this when Steam Big Picture or Gamescope uses the Guide button."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Hold 2 or 3 controller buttons together (not just 1), then let go."
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Guide, or Select + Start"
+msgstr ""
+
 #: crates/romp-app/src/app/settings.rs crates/romp-app/src/controllers.rs
 msgid "Game menu"
+msgstr ""
+
+#: crates/romp-app/src/app/settings.rs
+msgid "Home / Menu (controller)"
 msgstr ""
 
 #: crates/romp-app/src/app/settings.rs
@@ -580,10 +616,6 @@ msgstr ""
 
 #: crates/romp-app/src/app/settings.rs
 msgid "Game menu (controller)"
-msgstr ""
-
-#: crates/romp-app/src/app/settings.rs
-msgid "Guide, or Select + Start"
 msgstr ""
 
 #: crates/romp-app/src/app/settings.rs

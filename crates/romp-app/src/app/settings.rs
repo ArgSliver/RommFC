@@ -70,6 +70,31 @@ impl MenuComboCapture {
     }
 }
 
+pub(super) const MENU_COMBO_PRESETS: [&[Button]; 5] = [
+    &[],
+    &[Button::LeftThumb, Button::RightThumb],
+    &[Button::Select, Button::Start],
+    &[Button::LeftTrigger, Button::RightTrigger],
+    &[Button::LeftTrigger, Button::RightTrigger, Button::Select],
+];
+
+pub(super) fn menu_combo_preset_index(combo: &[Button]) -> Option<usize> {
+    MENU_COMBO_PRESETS
+        .iter()
+        .position(|preset| preset.len() == combo.len() && preset.iter().all(|b| combo.contains(b)))
+}
+
+pub(super) fn short_combo_name(family: Family, buttons: &[Button]) -> String {
+    buttons
+        .iter()
+        .map(|b| match crate::pad_labels::badge(family, *b) {
+            crate::pad_labels::Badge::Text(text) => translate(text),
+            crate::pad_labels::Badge::Shape(_) => translate(crate::pad_labels::name(family, *b)),
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
 const KEYBOARD_HINT: &str =
     crate::gettext_noop!("Choose a button, then press the key you want for it.");
 const SHORTCUTS_HINT: &str = crate::gettext_noop!(
@@ -129,6 +154,7 @@ impl Controller {
         ui.set_pref_nintendo_labels(mappings.nintendo_labels);
         ui.set_pref_stick_dpad(mappings.stick_dpad);
         drop(mappings);
+        self.show_menu_combo(None);
         ui.set_screen(SCREEN_SETTINGS);
         self.settings_section_changed(ui.get_settings_section());
     }
@@ -324,6 +350,7 @@ impl Controller {
         }
         let watching = section == SECTION_PLAYERS;
         if watching {
+            self.show_menu_combo(None);
             self.refresh_devices();
             let timer = Timer::default();
             timer.start(TimerMode::Repeated, Duration::from_millis(50), || {
@@ -331,6 +358,7 @@ impl Controller {
             });
             *self.settings_timer.borrow_mut() = Some(timer);
         } else {
+            self.cancel_menu_combo_capture();
             self.settings_timer.borrow_mut().take();
         }
         if section == SECTION_STORAGE {
@@ -347,6 +375,7 @@ impl Controller {
     }
 
     pub(super) fn close_settings(&self) {
+        self.cancel_menu_combo_capture();
         self.remap_close();
         self.settings_timer.borrow_mut().take();
         self.settings_focus.set(-1);
@@ -392,7 +421,11 @@ impl Controller {
 
     fn refresh_devices(&self) {
         let Some(ui) = self.ui() else { return };
-        self.capture_pad_press();
+        if self.menu_combo_capturing.get() {
+            self.capture_inline_menu_combo();
+        } else {
+            self.capture_pad_press();
+        }
         let rows = self.device_rows();
         let current = ui.get_settings_devices();
         let same_devices = current.row_count() == rows.len()
@@ -440,13 +473,140 @@ impl Controller {
         self.save_mappings();
     }
 
+    fn menu_combo_family(&self) -> Family {
+        let mappings = self.mappings.borrow();
+        let family = self.gamepads.borrow().family_in_use(&mappings);
+        match family {
+            Some(Family::Other) | None => Family::Xbox,
+            Some(other) => other,
+        }
+    }
+
+    pub(super) fn show_menu_combo(&self, error: Option<&str>) {
+        let Some(ui) = self.ui() else { return };
+        let family = self.menu_combo_family();
+        let combo = self.mappings.borrow().menu_combo();
+        let guide = translate(match crate::pad_labels::badge(family, Button::Mode) {
+            crate::pad_labels::Badge::Text(text) => text,
+            crate::pad_labels::Badge::Shape(_) => crate::pad_labels::name(family, Button::Mode),
+        });
+        let sticks = short_combo_name(family, MENU_COMBO_PRESETS[1]);
+        let select_start = short_combo_name(family, MENU_COMBO_PRESETS[2]);
+        let bumpers = short_combo_name(family, MENU_COMBO_PRESETS[3]);
+        let bumpers_select = short_combo_name(family, MENU_COMBO_PRESETS[4]);
+        let mut choices: Vec<slint::SharedString> = vec![
+            tr!("Default ({0})", guide).into(),
+            tr!("{0} (Both sticks)", sticks).into(),
+            tr!("{0} (No {1})", select_start, guide).into(),
+            bumpers.into(),
+            bumpers_select.into(),
+        ];
+        let index = match menu_combo_preset_index(&combo) {
+            Some(idx) => idx as i32,
+            None => {
+                let custom = short_combo_name(family, &combo);
+                choices.push(tr!("Custom: {0}", custom).into());
+                (choices.len() - 1) as i32
+            }
+        };
+        let capturing = self.menu_combo_capturing.get();
+        let detail = if capturing {
+            tr!("Hold 2 or 3 controller buttons together, then let go…")
+        } else if let Some(msg) = error {
+            msg.to_string()
+        } else {
+            tr!("Opens the RommFC menu in games and menus. Change this when Steam Big Picture or Gamescope uses the Guide button.")
+        };
+        ui.set_pref_menu_combo_choices(ModelRc::new(VecModel::from(choices)));
+        ui.set_pref_menu_combo_index(index);
+        ui.set_pref_menu_combo_capturing(capturing);
+        ui.set_pref_menu_combo_error(!capturing && error.is_some());
+        ui.set_pref_menu_combo_detail(detail.into());
+    }
+
+    pub(super) fn menu_combo_preset_changed(&self, index: i32) {
+        let Ok(idx) = usize::try_from(index) else {
+            return;
+        };
+        let Some(&preset) = MENU_COMBO_PRESETS.get(idx) else {
+            return;
+        };
+        self.menu_combo_capturing.set(false);
+        {
+            let mut mappings = self.mappings.borrow_mut();
+            if preset.is_empty() {
+                mappings.clear_menu_combo();
+            } else {
+                mappings.set_menu_combo(preset);
+            }
+        }
+        self.save_mappings();
+        self.show_menu_combo(None);
+        self.show_key_hints();
+    }
+
+    pub(super) fn toggle_menu_combo_capture(&self) {
+        if self.menu_combo_capturing.get() {
+            self.cancel_menu_combo_capture();
+            return;
+        }
+        self.menu_combo_capturing.set(true);
+        self.menu_combo_capture.borrow_mut().restart();
+        self.gamepads.borrow_mut().take_presses();
+        self.show_menu_combo(None);
+    }
+
+    pub(super) fn cancel_menu_combo_capture(&self) {
+        if !self.menu_combo_capturing.replace(false) {
+            return;
+        }
+        self.menu_combo_capture.borrow_mut().restart();
+        self.show_menu_combo(None);
+    }
+
+    fn capture_inline_menu_combo(&self) {
+        let held = {
+            let mut gamepads = self.gamepads.borrow_mut();
+            gamepads.poll();
+            gamepads.held()
+        };
+        let Some(buttons) = self.menu_combo_capture.borrow_mut().update(&held) else {
+            return;
+        };
+        if self.mappings.borrow_mut().set_menu_combo(&buttons) {
+            self.menu_combo_capturing.set(false);
+            self.save_mappings();
+            self.show_menu_combo(None);
+            self.show_key_hints();
+        } else {
+            self.menu_combo_capturing.set(false);
+            self.show_menu_combo(Some(&tr!(
+                "Hold 2 or 3 controller buttons together (not just 1), then let go."
+            )));
+        }
+    }
+
     fn show_key_hints(&self) {
         let Some(ui) = self.ui() else { return };
         let mappings = self.mappings.borrow();
-        let hints: Vec<KeyHint> = std::iter::once(KeyHint {
-            keys: "Esc".into(),
-            action: tr!("Game menu").into(),
-        })
+        let combo = mappings.menu_combo();
+        let pad_menu = if combo.is_empty() {
+            tr!("Guide, or Select + Start")
+        } else {
+            let family = self.gamepads.borrow().family_in_use(&mappings);
+            short_combo_name(family.unwrap_or(Family::Xbox), &combo)
+        };
+        let hints: Vec<KeyHint> = [
+            KeyHint {
+                keys: "Esc".into(),
+                action: tr!("Game menu").into(),
+            },
+            KeyHint {
+                keys: pad_menu.into(),
+                action: tr!("Home / Menu (controller)").into(),
+            },
+        ]
+        .into_iter()
         .chain(HOTKEYS.iter().map(|(hotkey, _, label)| KeyHint {
             keys: mapping::combo_label(&mappings.hotkey_key(*hotkey)).into(),
             action: translate(label).into(),
@@ -798,6 +958,8 @@ impl Controller {
         if self.mappings.borrow_mut().set_menu_combo(&buttons) {
             self.remap_waiting.set(None);
             self.save_mappings();
+            self.show_menu_combo(None);
+            self.show_key_hints();
             self.show_remap(None);
         } else {
             self.show_remap(Some(&tr!(
@@ -829,6 +991,7 @@ impl Controller {
         drop(mappings);
         self.remap_waiting.set(None);
         self.save_mappings();
+        self.show_menu_combo(None);
         self.show_key_hints();
         self.show_remap(None);
     }
@@ -1579,6 +1742,37 @@ mod tests {
         assert_eq!(
             capture.update(&held("b", &[])),
             Some(vec![Button::Select, Button::Start])
+        );
+    }
+
+    #[test]
+    fn menu_combo_presets_match_regardless_of_button_order() {
+        assert_eq!(super::menu_combo_preset_index(&[]), Some(0));
+        assert_eq!(
+            super::menu_combo_preset_index(&[Button::RightThumb, Button::LeftThumb]),
+            Some(1)
+        );
+        assert_eq!(
+            super::menu_combo_preset_index(&[Button::Start, Button::Select]),
+            Some(2)
+        );
+        assert_eq!(
+            super::menu_combo_preset_index(&[Button::LeftTrigger, Button::Start]),
+            None
+        );
+        assert_eq!(
+            super::short_combo_name(
+                crate::pad_labels::Family::Xbox,
+                &[Button::LeftThumb, Button::RightThumb]
+            ),
+            "LS + RS"
+        );
+        assert_eq!(
+            super::short_combo_name(
+                crate::pad_labels::Family::Ps5,
+                &[Button::LeftThumb, Button::RightThumb]
+            ),
+            "L3 + R3"
         );
     }
 }

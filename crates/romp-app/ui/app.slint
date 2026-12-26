@@ -2759,7 +2759,14 @@ component SettingsPage inherits FocusScope {
     callback prefs-changed();
     in-out property <bool> nintendo-labels;
     in-out property <bool> stick-dpad;
+    in property <[string]> menu-combo-choices;
+    in-out property <int> menu-combo-index;
+    in property <bool> menu-combo-capturing;
+    in property <string> menu-combo-detail;
+    in property <bool> menu-combo-error;
     callback controller-options-changed();
+    callback menu-combo-preset-changed(int);
+    callback menu-combo-record();
     callback customize(string);
     callback back();
     callback sign-out();
@@ -3077,15 +3084,35 @@ component SettingsPage inherits FocusScope {
                         Text { horizontal-alignment: Locale.start; text: @tr("Controller options"); font-size: Theme.font-body-large; font-weight: 700; }
                         Panel {
                             SettingRow {
+                                highlight: root.focus-index == 0;
                                 label: @tr("Match button labels on Nintendo systems");
                                 detail: @tr("On other controllers, the button labelled A presses A instead of the one in its place on a Nintendo pad.");
                                 Switch { checked <=> root.nintendo-labels; toggled => { root.controller-options-changed(); } }
                             }
                             SettingRow {
                                 divider: true;
+                                highlight: root.focus-index == 1;
                                 label: @tr("Left stick also moves the D-pad");
                                 detail: @tr("Handy for games made for a D-pad.");
                                 Switch { checked <=> root.stick-dpad; toggled => { root.controller-options-changed(); } }
+                            }
+                            SettingRow {
+                                divider: true;
+                                highlight: root.focus-index == 2;
+                                label: @tr("Home / Menu button");
+                                detail: root.menu-combo-detail;
+                                detail-color: root.menu-combo-capturing ? Theme.accent : root.menu-combo-error ? Theme.danger : Theme.text-muted;
+                                ComboBox {
+                                    width: 220px;
+                                    model: root.menu-combo-choices;
+                                    current-index <=> root.menu-combo-index;
+                                    enabled: !root.menu-combo-capturing;
+                                    selected => { root.menu-combo-preset-changed(self.current-index); }
+                                }
+                                Button {
+                                    text: root.menu-combo-capturing ? @tr("Cancel") : @tr("Record…");
+                                    clicked => { root.menu-combo-record(); }
+                                }
                             }
                         }
                         Row {
@@ -4508,7 +4535,14 @@ export component AppWindow inherits Window {
     callback prefs-changed();
     in-out property <bool> pref-nintendo-labels;
     in-out property <bool> pref-stick-dpad;
+    in property <[string]> pref-menu-combo-choices;
+    in-out property <int> pref-menu-combo-index;
+    in property <bool> pref-menu-combo-capturing;
+    in property <string> pref-menu-combo-detail;
+    in property <bool> pref-menu-combo-error;
     callback controller-options-changed();
+    callback menu-combo-preset-changed(int);
+    callback menu-combo-record();
     in property <bool> remap-open;
     in property <string> remap-title;
     in property <string> remap-hint;
@@ -5004,7 +5038,14 @@ export component AppWindow inherits Window {
             prefs-changed => { root.prefs-changed(); }
             nintendo-labels <=> root.pref-nintendo-labels;
             stick-dpad <=> root.pref-stick-dpad;
+            menu-combo-choices: root.pref-menu-combo-choices;
+            menu-combo-index <=> root.pref-menu-combo-index;
+            menu-combo-capturing: root.pref-menu-combo-capturing;
+            menu-combo-detail: root.pref-menu-combo-detail;
+            menu-combo-error: root.pref-menu-combo-error;
             controller-options-changed => { root.controller-options-changed(); }
+            menu-combo-preset-changed(i) => { root.menu-combo-preset-changed(i); }
+            menu-combo-record => { root.menu-combo-record(); }
             customize(key) => { root.customize(key); }
             back => { root.back-to-library(); }
             sign-out => { root.sign-out(); }
