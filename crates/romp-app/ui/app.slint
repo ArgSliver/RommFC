@@ -91,8 +91,8 @@ component AppTile inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: root.size * 0.25;
-    clip: true;
-    background: @linear-gradient(135deg, Theme.accent-hover 0%, Theme.accent-pressed 100%);
+    clip: !root.has-icon;
+    background: root.has-icon ? transparent : @linear-gradient(135deg, Theme.accent-hover 0%, Theme.accent-pressed 100%);
     if root.has-icon: Image { source: root.icon; width: parent.width; height: parent.height; }
     if !root.has-icon: Text { horizontal-alignment: Locale.start;
         text: "▶";
